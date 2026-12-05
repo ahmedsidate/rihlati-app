@@ -9,6 +9,7 @@
     key: 'sb_publishable_sMWwxTFswhtcU3qHCmyikg_-SPz-jsM'
   };
   if (window.RH_CONFIG) { for (var ck in window.RH_CONFIG) CFG[ck] = window.RH_CONFIG[ck]; }
+  var APP_VERSION = '1.1 (ديسمبر 2026)';
   var POLL_MS = 10000, OVERLAP = 100, BATCH_BYTES = 700000;
 
   /* ---------- helpers ---------- */
@@ -438,6 +439,7 @@
     s.textContent =
       '.rh-ov{position:fixed;inset:0;z-index:200;background:var(--bg,#F1F5F5);color:var(--ink,#10262A);display:flex;align-items:center;justify-content:center;padding:20px;font-family:var(--f-body,system-ui,sans-serif);overflow:auto}' +
       '.rh-box{background:var(--surface,#fff);border:1px solid var(--line,#D6E0E0);border-radius:14px;padding:26px 22px;width:100%;max-width:400px}' +
+      '.rh-logo{display:block;height:96px;width:auto;margin:0 auto 12px;background:#fff;border-radius:12px;padding:6px 10px}' +
       '.rh-box h1{font-family:var(--f-display,inherit);font-size:26px;font-weight:600;margin:0 0 4px;color:var(--brand,#0B5A61)}' +
       '.rh-box p{color:var(--muted,#566C70);margin:0 0 14px;font-size:14px}' +
       '.rh-box label{display:block;font-size:13px;color:var(--muted,#566C70);margin:10px 0 4px}' +
@@ -459,6 +461,7 @@
       '@media(max-width:700px){.rh-menu{bottom:calc(104px + env(safe-area-inset-bottom,0px))}}' +
       '.rh-menu .rh-who{font-weight:600}.rh-menu small{display:block;color:var(--muted,#566C70);margin-top:2px}' +
       '.rh-menu .rh-btn{display:block;width:100%;text-align:right;margin-top:8px}' +
+      '.rh-menu a.rh-btn{text-decoration:none;box-sizing:border-box}' +
       '.rh-staff{width:100%;max-width:520px}.rh-row{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line,#D6E0E0);padding:9px 0;flex-wrap:wrap}.rh-row b{flex:1;min-width:140px;overflow-wrap:anywhere}.rh-row small{display:block;color:var(--muted,#566C70);font-weight:400}' +
       '.rh-row select{width:auto;padding:6px 8px;font-size:14px}';
     document.head.appendChild(s);
@@ -510,8 +513,10 @@
     var p = pendingCount();
     menu.appendChild(el('div', { class: 'rh-who', text: (profile && profile.name) || (profile && profile.email) || '' }));
     menu.appendChild(el('small', { text: (profile ? profile.email + ' · ' + (ROLE_AR[profile.role] || '') : '') }));
+    menu.appendChild(el('small', { text: 'الإصدار ' + APP_VERSION }));
     menu.appendChild(el('small', { text: 'آخر مزامنة: ' + fmtAgo(net.last) + (p ? ' · معلّق: ' + p : '') }));
     if (net.rejected) menu.appendChild(el('small', { text: 'رُفض ' + net.rejected + ' تعديل لعدم الصلاحية', style: 'color:var(--bad,#B3261E)' }));
+    menu.appendChild(el('a', { class: 'rh-btn sm', href: 'guide.html', target: '_blank', rel: 'noopener', text: 'دليل الاستخدام' }));
     menu.appendChild(el('button', { class: 'rh-btn sm', type: 'button', text: 'مزامنة الآن', on: { click: function () { sync(); } } }));
     if (profile && profile.role === 'admin') menu.appendChild(el('button', { class: 'rh-btn sm', type: 'button', text: 'إدارة الموظفين', on: { click: function () { toggleMenu(); openStaff(); } } }));
     menu.appendChild(el('button', { class: 'rh-btn sm', type: 'button', text: 'تسجيل الخروج', on: { click: function () { toggleMenu(); signOut(); } } }));
@@ -531,7 +536,7 @@
     var bootEl = document.getElementById('boot'); if (bootEl) bootEl.hidden = true;
     var app = document.getElementById('app'); if (app) app.hidden = true;
     overlay = el('div', { class: 'rh-ov' }, [el('div', { class: 'rh-box' }, [
-      el('h1', { text: 'رحلتي' }), el('p', { text: msg }),
+      el('img', { class: 'rh-logo', src: './logo.png', alt: 'رحلتي' }), el('p', { text: msg }),
       el('button', { class: 'rh-btn pri', type: 'button', text: 'العودة لتسجيل الدخول', on: { click: function () { idbClear().then(function () { location.reload(); }); } } })
     ])]);
     document.body.appendChild(overlay);
@@ -579,7 +584,7 @@
     document.body.appendChild(overlay);
     function draw(msg, cls) {
       while (box.firstChild) box.removeChild(box.firstChild);
-      box.appendChild(el('h1', { text: 'رحلتي' }));
+      box.appendChild(el('img', { class: 'rh-logo', src: './logo.png', alt: 'رحلتي' }));
       if (stage === 1) {
         box.appendChild(el('p', { text: 'سجّل الدخول ببريدك الإلكتروني. سيصلك رمز دخول (وأيضاً رابط).' }));
         var inp = el('input', { type: 'email', dir: 'ltr', inputmode: 'email', autocomplete: 'email', placeholder: 'name@example.com', id: 'rh-email', value: email });
