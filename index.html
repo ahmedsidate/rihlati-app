@@ -396,10 +396,9 @@ function reindex(){
     if(t.kind==='in'){
       if(t.bookingId)PAID[t.bookingId]=(PAID[t.bookingId]||0)+a;
       if(t.customerId)CPAID[t.customerId]=(CPAID[t.customerId]||0)+a;
-      if(t.supplierId){IPAID[t.supplierId]=(IPAID[t.supplierId]||0)+a;if(t.ticketId)TPAID[t.ticketId]=(TPAID[t.ticketId]||0)+a;}
+      if(t.supplierId){IPAID[t.supplierId]=(IPAID[t.supplierId]||0)+a;}
     }else if(t.supplierId){
       SPAID[t.supplierId]=(SPAID[t.supplierId]||0)+a;
-      if(t.ticketId)TPAID[t.ticketId]=(TPAID[t.ticketId]||0)+a;
     }
   });
   S.tickets.forEach(function(k){
@@ -830,17 +829,11 @@ function openPayoutForm(){
 function openAgencyPaymentForm(pre){
   pre=pre||{};
   var supOpts=[['','اختر الوكالة…']].concat(S.suppliers.slice().sort(function(a,b){return a.name.localeCompare(b.name,'ar');}).map(function(s){return [s.id,s.name];}));
-  var keepT=pre.ticketId||'';
-  function tkOpts(sid){
-    var a=S.tickets.filter(function(k){return k.supplierId===sid&&!k.refund&&!tkIn(k)&&tkRem(k)>0.005;}).sort(function(x,y){return (y.date||'').localeCompare(x.date||'');});
-    return [['','دفعة على حساب الوكالة']].concat(a.map(function(k){return [k.id,(k.passenger||'')+' — '+(k.route||k.airline||'')+' — متبقي '+mt(tkRem(k))];}));
-  }
   openForm({
     title:'دفع لوكالة / مورد',submit:'حفظ الدفعة',done:'تم تسجيل الدفعة',
     values:{supplierId:pre.supplierId||'',date:todayStr(),method:'cash',fromCash:'1'},
     fields:[
-      {k:'supplierId',label:'الوكالة',type:'select',options:supOpts,req:true,full:true},
-      {k:'ticketId',label:'تسديد عن',type:'select',options:[['','دفعة على حساب الوكالة']],full:true,hint:'اختر تذكرة محددة أو اتركها دفعة عامة على حساب الوكالة.'},
+      {k:'supplierId',label:'الوكالة',type:'select',options:supOpts,req:true,full:true,hint:'الدفعة تُخصم من إجمالي ما علينا لهذه الوكالة، وليست خاصة بتذكرة بعينها.'},
       {k:'amount',label:'المبلغ',type:'money',req:true,positive:true},
       {k:'date',label:'التاريخ',type:'date',req:true},
       {k:'method',label:'طريقة الدفع',type:'select',options:methodOpts(PAY_M),full:true,hint:'«خصم من الوكالة» يعني تخفيضاً تمنحه الوكالة دون دفع مال.'},
@@ -848,23 +841,12 @@ function openAgencyPaymentForm(pre){
       {k:'note',label:'ملاحظات',type:'textarea',full:true}
     ],
     onChange:function(api,k){
-      if(k===null||k==='supplierId'){
-        api.setOptions('ticketId',tkOpts(api.get('supplierId')),k===null?keepT:'');
-        if(k===null&&keepT&&!api.get('amount')){var t0=IDX.tk.get(keepT);if(t0)api.set('amount',Math.max(0,tkRem(t0)));}
-      }
-      if(k==='ticketId'){var t1=IDX.tk.get(api.get('ticketId'));if(t1&&!api.dirty.amount)api.set('amount',Math.max(0,tkRem(t1)));}
+      if((k===null||k==='supplierId')&&api.get('supplierId')&&!api.dirty.amount){api.set('amount',Math.max(0,supBal(api.get('supplierId'))));}
       syncFromCash(api,k);
     },
     onSubmit:function(v){
-      var tkt=v.ticketId?IDX.tk.get(v.ticketId):null;
-      if(tkt){
-        if(tkt.supplierId!==v.supplierId)throw userErr('هذه التذكرة تابعة لوكالة أخرى.');
-        if(tkIn(tkt))throw userErr('هذه التذكرة قُطعت عندنا: الوكالة هي التي تدفع لنا. استعمل «قبض منها».');
-        if(v.amount>tkRem(tkt)+0.005)throw userErr('المبلغ أكبر من المتبقي على هذه التذكرة. اختر «دفعة على حساب الوكالة» إن كانت دفعة مقدّمة.');
-      }
       var id=nid();
       var d={kind:'out',no:nextNo(S.txns),amount:v.amount,method:v.method,date:v.date,supplierId:v.supplierId,category:'supplier',fromCash:v.method==='discount'?false:v.fromCash==='1',note:v.note||'',by:S.uid,createdAt:Date.now()};
-      if(tkt)d.ticketId=tkt.id;
       return setDoc('txns',id,d).then(function(){return id;});
     },
     after:function(id){openTxn(id);}
@@ -873,40 +855,23 @@ function openAgencyPaymentForm(pre){
 function openAgencyReceiptForm(pre){
   pre=pre||{};
   var supOpts=[['','اختر الوكالة…']].concat(S.suppliers.slice().sort(function(a,b){return a.name.localeCompare(b.name,'ar');}).map(function(s){return [s.id,s.name];}));
-  var keepT=pre.ticketId||'';
-  function tkOpts(sid){
-    var a=S.tickets.filter(function(k){return k.supplierId===sid&&!k.refund&&tkIn(k)&&tkRem(k)>0.005;}).sort(function(x,y){return (y.date||'').localeCompare(x.date||'');});
-    return [['','دفعة على حساب الوكالة']].concat(a.map(function(k){return [k.id,(k.passenger||'')+' — '+(k.route||k.airline||'')+' — متبقي '+mt(tkRem(k))];}));
-  }
   openForm({
     title:'قبض من وكالة',submit:'حفظ السند',done:'تم تسجيل السند',
     values:{supplierId:pre.supplierId||'',date:todayStr(),method:'cash'},
     fields:[
-      {k:'supplierId',label:'الوكالة',type:'select',options:supOpts,req:true,full:true},
-      {k:'ticketId',label:'قبضاً عن',type:'select',options:[['','دفعة على حساب الوكالة']],full:true,hint:'اختر تذكرة قطعتها الوكالة عندنا، أو اتركها دفعة عامة على حسابها.'},
+      {k:'supplierId',label:'الوكالة',type:'select',options:supOpts,req:true,full:true,hint:'المبلغ يُخصم من إجمالي ما لنا عند هذه الوكالة، وليس خاصاً بتذكرة بعينها.'},
       {k:'amount',label:'المبلغ',type:'money',req:true,positive:true},
       {k:'date',label:'التاريخ',type:'date',req:true},
       {k:'method',label:'طريقة القبض',type:'select',options:methodOpts(RCV_M).concat([['discount','خصم نمنحه للوكالة (بلا قبض)']]),full:true,hint:'«خصم» يخفّض ما عليها دون أن يدخل مال إلى الصندوق.'},
       {k:'note',label:'ملاحظات',type:'textarea',full:true}
     ],
     onChange:function(api,k){
-      if(k===null||k==='supplierId'){
-        api.setOptions('ticketId',tkOpts(api.get('supplierId')),k===null?keepT:'');
-        if(k===null&&keepT&&!api.get('amount')){var t0=IDX.tk.get(keepT);if(t0)api.set('amount',Math.max(0,tkRem(t0)));}
-      }
-      if(k==='ticketId'){var t1=IDX.tk.get(api.get('ticketId'));if(t1&&!api.dirty.amount)api.set('amount',Math.max(0,tkRem(t1)));}
+      if((k===null||k==='supplierId')&&api.get('supplierId')&&!api.dirty.amount){api.set('amount',Math.max(0,-supBal(api.get('supplierId'))));}
     },
     onSubmit:function(v){
-      var tkt=v.ticketId?IDX.tk.get(v.ticketId):null;
-      if(tkt){
-        if(tkt.supplierId!==v.supplierId)throw userErr('هذه التذكرة تابعة لوكالة أخرى.');
-        if(!tkIn(tkt))throw userErr('هذه التذكرة قُطعت عند الوكالة: نحن ندفع لها. استعمل «دفع لها».');
-        if(v.amount>tkRem(tkt)+0.005)throw userErr('المبلغ أكبر من المتبقي على هذه التذكرة. اختر «دفعة على حساب الوكالة» إن كانت دفعة مقدّمة.');
-      }
       var id=nid();
       var d={kind:'in',no:nextNo(S.txns),amount:v.amount,method:v.method,date:v.date,supplierId:v.supplierId,category:'agency',note:v.note||'',by:S.uid,createdAt:Date.now()};
       if(v.method==='discount')d.toCash=false;
-      if(tkt)d.ticketId=tkt.id;
       return setDoc('txns',id,d).then(function(){return id;});
     },
     after:function(id){openTxn(id);}
@@ -1221,7 +1186,6 @@ function listTickets(){
   var a=S.tickets.filter(function(k){
     if(f.ag!=='all'&&k.supplierId!==f.ag)return false;
     if(f.dir!=='all'&&(tkIn(k)?'in':'out')!==f.dir)return false;
-    if(adm&&f.due&&(k.refund||tkRem(k)<=0.005))return false;
     return !q||[k.passenger,k.pnr,k.ticketNo,k.airline,k.route].join(' ').toLowerCase().indexOf(q)>=0;
   }).sort(function(x,y){return (y.date||'').localeCompare(x.date||'')||num(y.createdAt)-num(x.createdAt);});
   if(!a.length)return emptyBox(S.tickets.length?'لا نتائج مطابقة':'لا توجد تذاكر مسجّلة بعد',S.tickets.length?'':'اضغط «تذكرة جديدة» لتسجيل أول تذكرة.');
@@ -1238,10 +1202,10 @@ function listTickets(){
       +'<td data-l="رقم التذكرة">'+(k.ticketNo?'<bdi class="n">'+esc(k.ticketNo)+'</bdi>':'—')+'</td>'
       +'<td data-l="الخطوط">'+esc(k.airline||'—')+'</td><td data-l="الوجهة">'+esc(k.route||'—')+'</td>'
       +'<td data-l="الوكالة">'+esc(su?su.name:'—')+'</td><td data-l="السعر">'+sgM(k.fare)+'</td>'
-      +(adm?'<td data-l="العمولة">'+(k.refund?'—':m(k.commission))+'</td><td data-l="الإجمالي">'+sgM(tkNet(k))+'</td><td data-l="المدفوع">'+(k.refund?'—':m(paid))+'</td><td data-l="المتبقي">'+remC+'</td>':'')+'</tr>';
+      +(adm?'<td data-l="العمولة">'+(k.refund?'—':m(k.commission))+'</td><td data-l="الإجمالي">'+sgM(tkNet(k))+'</td>':'')+'</tr>';
   }).join('');
-  return '<div class="card flush"><div class="tw"><table class="tbl"><thead><tr><th>الراكب</th><th>رقم الحجز</th><th>رقم التذكرة</th><th>الخطوط</th><th>الوجهة</th><th>الوكالة</th><th>السعر</th>'+(adm?'<th>العمولة</th><th>الإجمالي</th><th>المدفوع/المقبوض</th><th>المتبقي</th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'
-    +'<div class="foot"><span>عدد التذاكر: <b>'+a.length+'</b></span><span>الأسعار: <b>'+m(tf)+'</b></span>'+(adm?'<span>العمولات: <b>'+m(tc)+'</b></span><span>الإجمالي بعد الاسترجاع: <b>'+m(tf+tc)+'</b></span><span>المدفوع/المقبوض: <b>'+m(tp)+'</b></span><span>المتبقي علينا: <b>'+m(tr)+'</b></span><span>المتبقي لنا: <b>'+m(trIn)+'</b></span>':'')+'</div></div>';
+  return '<div class="card flush"><div class="tw"><table class="tbl"><thead><tr><th>الراكب</th><th>رقم الحجز</th><th>رقم التذكرة</th><th>الخطوط</th><th>الوجهة</th><th>الوكالة</th><th>السعر</th>'+(adm?'<th>العمولة</th><th>الإجمالي</th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'
+    +'<div class="foot"><span>عدد التذاكر: <b>'+a.length+'</b></span><span>الأسعار: <b>'+m(tf)+'</b></span>'+(adm?'<span>العمولات: <b>'+m(tc)+'</b></span><span>الإجمالي بعد الاسترجاع: <b>'+m(tf+tc)+'</b></span>':'')+'</div></div>';
 }
 function viewTickets(){
   var f=S.f.tk,adm=isAdmin();
@@ -1252,7 +1216,7 @@ function viewTickets(){
     +'<div class="toolbar"><input type="search" id="q" data-search="tk" placeholder="ابحث باسم الراكب أو رقم الحجز أو رقم التذكرة أو الخطوط…" value="'+esc(f.q)+'" aria-label="بحث">'
     +'<select data-sel="tk-ag" aria-label="الوكالة">'+opts(ags,f.ag)+'</select>'
     +'<select data-sel="tk-dir" aria-label="الاتجاه">'+opts({all:'كل الاتجاهات',out:'قُطعت عند الوكالات',in:'قُطعت عندنا'},f.dir)+'</select>'
-    +(adm?'<button class="chip" data-act="tk-due" aria-pressed="'+f.due+'">غير المسدّدة فقط</button>':'')+'</div>'
++'</div>'
     +'<div id="list">'+listTickets()+'</div>';
 }
 function openTicketForm(id,agencyId,pre){
@@ -1343,7 +1307,7 @@ function openTicket(id){
     }else{
       admRows=kv('العمولة',m(k.commission))+kv(ti?'الإجمالي المطلوب من الوكالة':'الإجمالي المستحق للوكالة',m(tkNet(k)));
       if(RFD[id])admRows+=kv('المبلغ المسترد',m(refd));
-      admRows+=kv(ti?'المقبوض من الوكالة':'المدفوع للوكالة',m(paid))+kv('المتبقي',rem<=0.005?pill('مسدّد','good'):'<span class="neg">'+m(rem)+'</span>');
+      admRows+=kv('رصيد الوكالة الحالي (الدفعات تُسدَّد على الحساب كله)',esc(balText(supBal(k.supplierId))),true);
     }
   }
   var body='<dl class="kvs">'+kv('العملية',(k.refund?pill('استرجاع تذكرة','warn'):pill('إصدار','info'))+' '+pill(ti?'قُطعت عندنا':'قُطعت عند الوكالة',''))+kv('الراكب',esc(k.passenger))
@@ -1354,10 +1318,10 @@ function openTicket(id){
     +kv(k.refund?'المبلغ المسترد (يُخصم من حساب الوكالة)':'سعر التذكرة',k.refund?'<span class="neg">'+m(-num(k.fare))+'</span>':m(k.fare))
     +admRows
     +kv('سجّلها',esc(empName(k.by)))+(k.note?kv('ملاحظات',esc(k.note),true):'')+'</dl>'
-    +(adm&&!k.refund?'<h4>'+(ti?'المقبوضات من الوكالة':'الدفعات للوكالة')+'</h4>'+(pays.length?'<div class="rows">'+pays.map(function(t){return '<button class="row" data-act="tx" data-id="'+t.id+'"><span class="r1"><b>'+(t.method==='discount'?'خصم':'دفعة')+' #'+esc(t.no)+'</b><small>'+esc(METHODS[t.method]||'')+'</small></span><span class="r2">'+esc(fdate(t.date))+' · <b class="'+(t.kind==='in'?'pos':'neg')+'">'+m(t.amount)+'</b></span></button>';}).join('')+'</div>':'<p style="color:var(--muted)">لا توجد حركات مسجّلة.</p>'):'');
+;
   var canEd=adm||(k.by&&k.by===S.uid);
   showDetail(esc(k.passenger),body,
-    (adm&&!k.refund&&rem>0.005?(ti?'<button class="btn pri wr" data-act="rcv-tk" data-id="'+id+'">قبض دفعة من الوكالة</button>':'<button class="btn pri wr" data-act="pay-tk" data-id="'+id+'">تسجيل دفعة للوكالة</button>'):'')
+    (adm?'<button class="btn pri wr" data-act="'+(ti?'rcv-su':'pay-su')+'" data-id="'+esc(k.supplierId)+'">'+(ti?'قبض من الوكالة':'دفع للوكالة')+'</button><button class="btn" data-act="su" data-id="'+esc(k.supplierId)+'">حساب الوكالة</button>':'')
     +(adm&&!k.refund&&!RFD[id]?'<button class="btn wr" data-act="refund-tk" data-id="'+id+'">استرجاع التذكرة</button>':'')
     +(canEd?'<button class="btn wr" data-act="edit-tk" data-id="'+id+'">تعديل</button>':'')
     +(adm?'<span class="sp"></span><button class="btn danger wr" data-act="del-tk" data-id="'+id+'">حذف</button>':''));
@@ -2650,10 +2614,12 @@ function alerts(){
     var bal=boxBalances();
     ACCTS.forEach(function(k){if(bal[k]<-0.005)a.push({lv:3,text:'رصيد «'+METHODS[k]+'» في الصندوق سالب ('+mt(bal[k])+')',act:'go',id:'cash'});});
     S.suppliers.forEach(function(su){
-      var old=S.tickets.filter(function(k){return k.supplierId===su.id&&!k.refund&&tkRem(k)>0.005&&(k.date||'')<addDays(t,-30);});
-      var nOut=old.filter(function(k){return !tkIn(k);}).length,nIn=old.length-nOut;
-      if(nOut)a.push({lv:2,text:'مستحقات متأخرة لـ «'+su.name+'»: '+nOut+' تذكرة مضى عليها أكثر من 30 يوماً',act:'su',id:su.id});
-      if(nIn)a.push({lv:2,text:'مبالغ متأخرة على «'+su.name+'» لنا: '+nIn+' تذكرة قطعتها عندنا منذ أكثر من 30 يوماً',act:'su',id:su.id});
+      var bl=supBal(su.id),owed=Math.abs(bl),dirIn=bl<-0.005,cut=addDays(t,-30);
+      if(owed<=0.005)return;
+      var recent=S.tickets.filter(function(k){return k.supplierId===su.id&&!k.refund&&tkIn(k)===dirIn&&(k.date||'')>=cut;}).reduce(function(s,k){return s+tkNet(k);},0);
+      var oldAmt=owed-recent;
+      if(oldAmt>0.005&&!dirIn)a.push({lv:2,text:'مستحقات متأخرة لـ «'+su.name+'»: نحو '+mt(oldAmt)+' مضى عليها أكثر من 30 يوماً',act:'su',id:su.id});
+      if(oldAmt>0.005&&dirIn)a.push({lv:2,text:'مبالغ متأخرة على «'+su.name+'» لنا: نحو '+mt(oldAmt)+' منذ أكثر من 30 يوماً',act:'su',id:su.id});
     });
     var lb=num(S.settings.lastBackup);
     if(S.hasSettings&&(!lb||Date.now()-lb>14*864e5))a.push({lv:2,text:lb?'لم تُحفظ نسخة احتياطية منذ أكثر من أسبوعين':'لم تُحفظ أي نسخة احتياطية بعد',act:'bk-save'});
@@ -2692,8 +2658,8 @@ function exportCsv(kind){
     S.bookings.slice().sort(function(a,b){return num(a.no)-num(b.no);}).forEach(function(b){var p=PAID[b.id]||0;rows.push([num(b.no),b.date||'',custName(b.customerId),TYPES[b.type]||'',b.title||'',b.travelDate||'',num(b.pax)||1,num(b.price),p,live(b)?num(b.price)-p:0,num(b.cost),num(b.price)-num(b.cost),(STATUS[b.status]||STATUS.pending)[0],empName(b.by)]);});
   }else if(kind==='tickets'){
     name='تذاكر الوكالات.csv';
-    rows=[['التاريخ','العملية','الراكب','رقم الحجز','رقم التذكرة','الخطوط','الوجهة','تاريخ السفر','الوكالة','السعر','العمولة','الإجمالي','المدفوع','المتبقي']];
-    S.tickets.slice().sort(function(a,b){return (a.date||'').localeCompare(b.date||'');}).forEach(function(k){var su=IDX.su.get(k.supplierId),sg=k.refund?-1:1,p=TPAID[k.id]||0;rows.push([k.date||'',k.refund?'استرجاع':'إصدار',tkIn(k)?'قُطعت عندنا':'قُطعت عند الوكالة',k.passenger||'',k.pnr||'',k.ticketNo||'',k.airline||'',k.route||'',k.travelDate||'',su?su.name:'',sg*num(k.fare),sg*num(k.commission),sg*tkNet(k),k.refund?0:p,k.refund?0:tkRem(k)]);});
+    rows=[['التاريخ','العملية','الراكب','رقم الحجز','رقم التذكرة','الخطوط','الوجهة','تاريخ السفر','الوكالة','السعر','العمولة','الإجمالي']];
+    S.tickets.slice().sort(function(a,b){return (a.date||'').localeCompare(b.date||'');}).forEach(function(k){var su=IDX.su.get(k.supplierId),sg=k.refund?-1:1,p=TPAID[k.id]||0;rows.push([k.date||'',k.refund?'استرجاع':'إصدار',tkIn(k)?'قُطعت عندنا':'قُطعت عند الوكالة',k.passenger||'',k.pnr||'',k.ticketNo||'',k.airline||'',k.route||'',k.travelDate||'',su?su.name:'',sg*num(k.fare),sg*num(k.commission),sg*tkNet(k)]);});
   }else if(kind==='pilgrims'){
     name='ملفات المسافرين.csv';
     rows=[['الاسم','الاسم اللاتيني','الجنس','الهاتف','رقم الجواز','انتهاء الجواز','البرنامج','تاريخ السفر','التأشيرة','رقم التأشيرة','الغرفة','المجموعة','الوثائق المكتملة','الوثائق الناقصة','الحالة']];
