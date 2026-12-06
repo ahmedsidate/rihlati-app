@@ -1540,7 +1540,7 @@ function goalCard(sm){
 }
 function viewHome(){
   var adm=isAdmin(),t=todayStr();
-  var quick='<div class="quick wr"><button class="btn pri" data-act="new-bk">+ حجز جديد</button><button class="btn" data-act="new-rc">+ سند قبض</button><button class="btn" data-act="new-cu">+ عميل جديد</button></div>';
+  var quick='<div class="quick wr"><button class="btn pri" data-act="new-bk">+ حجز جديد</button><button class="btn" data-act="new-rc">+ سند قبض</button><button class="btn" data-act="new-cu">+ عميل جديد</button><button class="btn" data-act="gs">🔍 بحث شامل</button></div>';
   var upcoming=S.bookings.filter(function(b){return live(b)&&b.travelDate&&b.travelDate>=t&&b.travelDate<=addDays(t,14);}).sort(function(a,b){return a.travelDate.localeCompare(b.travelDate);}).slice(0,6);
   var upCard='<section class="card"><h3>رحلات خلال 14 يوماً</h3>'+(upcoming.length?'<div class="rows">'+upcoming.map(rowBk).join('')+'</div>':emptyBox('لا توجد رحلات قريبة','ستظهر هنا الحجوزات التي يحين سفرها قريباً.'))+'</section>';
   if(!adm){
@@ -2509,7 +2509,7 @@ function openSupplier(id){
     +'<h4>كشف الحساب</h4>'+(ent.length?acctStatement(ent):'<p style="color:var(--muted)">لا توجد حركات بعد.</p>');
   showDetail(esc(s.name),body,
     '<button class="btn pri wr" data-act="pay-su" data-id="'+id+'">دفع لها</button><button class="btn wr" data-act="rcv-su" data-id="'+id+'">قبض منها</button><button class="btn wr" data-act="new-tk-su" data-id="'+id+'">تذكرة جديدة</button>'
-    +'<button class="btn" data-act="st-su" data-id="'+id+'">كشف للطباعة</button>'+(isAdmin()?'<button class="btn wr" data-act="imp-su" data-id="'+id+'">استيراد من Excel</button>'+(S.ledger.some(function(l){return l.supplierId===id;})?'<button class="btn" data-act="imp-list" data-id="'+id+'" data-v="su">الحركات المستوردة</button>':''):'')+'<button class="btn wr" data-act="edit-su" data-id="'+id+'">تعديل</button>');
+    +'<button class="btn" data-act="st-su" data-id="'+id+'">كشف للطباعة</button>'+'<button class="btn" data-act="rc-su" data-id="'+id+'">مطابقة كشف الوكالة</button>'+(isAdmin()?'<button class="btn wr" data-act="imp-su" data-id="'+id+'">استيراد من Excel</button>'+(S.ledger.some(function(l){return l.supplierId===id;})?'<button class="btn" data-act="imp-list" data-id="'+id+'" data-v="su">الحركات المستوردة</button>':''):'')+'<button class="btn wr" data-act="edit-su" data-id="'+id+'">تعديل</button>');
 }
 
 /* tickets issued through partner agencies (price + commission owed to the agency; refunds reduce it) */
@@ -2525,12 +2525,67 @@ function tkNet(k){return num(k.fare)+num(k.commission);}
 function tkRem(k){return tkNet(k)-(TREF[k.id]||0)-(TPAID[k.id]||0);}
 /* ---------- tickets awaiting BSP billing ---------- */
 function pendingTickets(){return S.tickets.filter(function(k){return k.bsp==='pending'&&!k.refund;});}
+function openGlobalSearch(){
+  showDetail('بحث شامل','<input type="search" id="gsq" placeholder="اسم عميل، هاتف، راكب، رقم تذكرة، PNR، رقم حجز، وكالة…" style="width:100%" autofocus><div id="gsr" style="margin-top:12px"></div>','');
+  var inp=$('#gsq'),box=$('#gsr');
+  function run(){
+    var q=inp.value.trim().toLowerCase();
+    if(q.length<2){box.innerHTML='<p style="color:var(--muted)">اكتب حرفين على الأقل.</p>';return;}
+    function has(a){return a.join(' ').toLowerCase().indexOf(q)>=0;}
+    var cu=S.customers.filter(function(c){return live(c)&&has([c.name,c.phone,c.passport]);}).slice(0,8);
+    var bk=S.bookings.filter(function(b){return live(b)&&has([b.no,b.ref,b.title,custName(b.customerId)]);}).slice(0,8);
+    var tk=S.tickets.filter(function(k){return live(k)&&has([k.passenger,k.pnr,k.ticketNo,k.route]);}).slice(0,8);
+    var su=S.suppliers.filter(function(x){return live(x)&&has([x.name,x.phone]);}).slice(0,8);
+    function sec(t,a,f){return a.length?'<h4>'+t+'</h4><div class="rows">'+a.map(f).join('')+'</div>':'';}
+    var h=sec('العملاء',cu,function(c){return '<button class="row" data-act="cu" data-id="'+c.id+'"><span class="r1"><b>'+esc(c.name)+'</b><small>'+esc(c.phone||'')+'</small></span></button>';})
+      +sec('الحجوزات',bk,function(b){return '<button class="row" data-act="bk" data-id="'+b.id+'"><span class="r1"><b>#'+esc(b.no)+' — '+esc(custName(b.customerId))+'</b><small>'+esc(b.title||TYPES[b.type]||'')+'</small></span><span class="r2">'+m(b.price)+'</span></button>';})
+      +sec('التذاكر',tk,function(k){return '<button class="row" data-act="tk" data-id="'+k.id+'"><span class="r1"><b>'+esc(k.passenger||'')+'</b><small>'+esc((k.route||'')+' '+(k.ticketNo||k.pnr||''))+'</small></span></button>';})
+      +sec('الوكالات والموردون',su,function(x){return '<button class="row" data-act="su" data-id="'+x.id+'"><span class="r1"><b>'+esc(x.name)+'</b></span></button>';});
+    box.innerHTML=h||'<p style="color:var(--muted)">لا نتائج.</p>';
+  }
+  inp.addEventListener('input',run);run();setTimeout(function(){inp.focus();},50);
+}
+/* مطابقة كشف وكالة مع حساباتنا */
+function openReconcile(id){
+  var s=IDX.su.get(id);if(!s)return;
+  showDetail('مطابقة كشف: '+esc(s.name),'<p style="color:var(--muted);margin-top:0">ارفع كشف الوكالة (xlsx أو CSV) فأقارنه بحركاتنا وأُظهر ما ينقص هنا أو هناك.</p><input type="file" id="rc_file" accept=".xlsx,.csv,.txt"><div id="rc_out" style="margin-top:12px"></div>','');
+  $('#rc_file').onchange=function(){
+    var f=this.files[0];if(!f)return;
+    var nm=f.name.toLowerCase(),p;
+    if(/\.xlsx$/.test(nm))p=f.arrayBuffer().then(xlsxRows);
+    else p=f.arrayBuffer().then(function(b){var t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(b);}catch(e){t=new TextDecoder('windows-1256').decode(b);}return csvRows(t);});
+    p.then(function(rows){
+      var th=impParse(rows).rows.map(function(r){return {date:r.date,text:r.text,dr:r.cr,cr:r.dr};}); /* كشفها: مدين لها = دائن عندنا */
+      var ours=agEntries(id).filter(function(e){return num(e.dr)||num(e.cr);}).map(function(e){return {date:e.date,text:e.text,dr:num(e.dr),cr:num(e.cr)};});
+      var used=ours.map(function(){return false;}),onlyT=[],matched=0;
+      function dd(a,b){return Math.abs((Date.parse(a)||0)-(Date.parse(b)||0))/864e5;}
+      th.forEach(function(t){
+        var best=-1,bd=1e9;
+        ours.forEach(function(o,i){if(used[i])return;if(Math.abs(o.dr-t.dr)<0.01&&Math.abs(o.cr-t.cr)<0.01){var d=dd(o.date,t.date);if(d<bd){bd=d;best=i;}}});
+        if(best>=0&&bd<=7){used[best]=true;matched++;}else onlyT.push(t);
+      });
+      var onlyO=ours.filter(function(o,i){return !used[i];});
+      function tbl(a,t){return a.length?'<h4>'+t+' ('+a.length+')</h4><div class="tw"><table class="tbl"><thead><tr><th>التاريخ</th><th>البيان</th><th>دائن (علينا لها)</th><th>مدين (لنا عندها)</th></tr></thead><tbody>'+a.map(function(x){return '<tr><td>'+esc(fdate(x.date))+'</td><td>'+esc(x.text)+'</td><td>'+(x.cr?m(x.cr):'')+'</td><td>'+(x.dr?m(x.dr):'')+'</td></tr>';}).join('')+'</tbody></table></div>':'';}
+      var sum=function(a,k){return a.reduce(function(z,x){return z+x[k];},0);};
+      var diff=(sum(th,'cr')-sum(th,'dr'))-(sum(ours,'cr')-sum(ours,'dr'));
+      $('#rc_out').innerHTML='<p><b>'+matched+'</b> حركة متطابقة · الفرق في الرصيد (كشفها − كشفنا): <b class="'+(Math.abs(diff)<0.01?'pos':'neg')+'">'+m(diff)+'</b></p>'
+        +(tbl(onlyT,'في كشفها وليست عندنا')+tbl(onlyO,'عندنا وليست في كشفها')||'<p>الكشفان متطابقان تماماً ✓</p>');
+    },function(){$('#rc_out').innerHTML='<p class="neg">تعذّر قراءة الملف.</p>';});
+  };
+}
+function bspSummary(){
+  var a=pendingTickets();if(!a.length)return '';
+  var t=todayStr(),g={};
+  a.forEach(function(k){var r=g[k.supplierId]||(g[k.supplierId]={n:0,tot:0,old:0,oldest:t});r.n++;r.tot+=tkNet(k);var d=k.date||t;if(d<r.oldest)r.oldest=d;if(d<addDays(t,-3))r.old++;});
+  var rows=Object.keys(g).map(function(id){var su=IDX.su.get(id),r=g[id];return '<tr><td>'+esc(su?su.name:'—')+'</td><td>'+r.n+'</td><td>'+m(r.tot)+'</td><td>'+(r.old?pill(r.old+' أقدم من 3 أيام','warn'):'—')+'</td><td>'+esc(fdate(r.oldest))+'</td></tr>';}).join('');
+  return '<section class="card flush" style="margin-bottom:14px"><h3 style="padding:14px 18px 0;margin:0">ملخص التذاكر المعلّقة حسب الوكالة</h3><div class="tw"><table class="tbl"><thead><tr><th>الوكالة</th><th>العدد</th><th>الإجمالي</th><th>تنبيه</th><th>أقدم إصدار</th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
+}
 function viewBsp(){
   var agIds={};pendingTickets().forEach(function(k){agIds[k.supplierId]=1;});
   var opts='<option value="all">كل الوكالات</option>'+Object.keys(agIds).map(function(id){var s=IDX.su.get(id);return {id:id,n:s?s.name:'—'};}).sort(function(a,b){return a.n.localeCompare(b.n,'ar');}).map(function(x){return '<option value="'+esc(x.id)+'"'+(S.f.bs.ag===x.id?' selected':'')+'>'+esc(x.n)+'</option>';}).join('');
   return head('تذاكر قيد الفوترة (BSP)','<button class="btn pri wr" data-act="new-tk">+ تذكرة جديدة</button>')
     +'<p style="color:var(--muted);margin:-4px 0 12px">تذاكر أُصدرت ولم تُفوتَر بعد في BSP، وما زالت تُعدَّل وتُعاد كل يوم. <b>لا تدخل حساب الوكالة</b> حتى تضغط «تأكيد الفوترة».</p>'
-    +'<div class="toolbar"><input type="search" id="q" data-search="bs" placeholder="ابحث باسم الراكب أو رقم التذكرة أو الوجهة…" value="'+esc(S.f.bs.q)+'" aria-label="بحث"><select data-sel="bs-ag" aria-label="الوكالة">'+opts+'</select></div><div id="list">'+listBsp()+'</div>';
+    +bspSummary()+'<div class="toolbar"><input type="search" id="q" data-search="bs" placeholder="ابحث باسم الراكب أو رقم التذكرة أو الوجهة…" value="'+esc(S.f.bs.q)+'" aria-label="بحث"><select data-sel="bs-ag" aria-label="الوكالة">'+opts+'</select></div><div id="list">'+listBsp()+'</div>';
 }
 function listBsp(){
   var f=S.f.bs,q=f.q.trim().toLowerCase(),adm=isAdmin();
@@ -3476,7 +3531,13 @@ function openClosingsList(){
   showDetail('سجل الإقفالات',a.length?'<div class="rows">'+a.map(function(c){
     var d=num(c.totalDiff);
     return '<button class="row" data-act="cl" data-id="'+c.id+'"><span class="r1"><b>إقفال #'+esc(c.no)+'</b><small>'+esc(fdate(c.date))+'</small></span><span class="r2">'+(Math.abs(d)<0.005?pill('مطابق','good'):'<span class="'+(d<0?'neg':'pos')+'">'+(d>0?'+':'')+m(d)+'</span>')+'</span></button>';
-  }).join('')+'</div>':'<p style="color:var(--muted)">لا توجد إقفالات بعد.</p>','<button class="btn pri wr" data-act="new-cl">+ إقفال جديد</button>');
+  }).join('')+'</div>':'<p style="color:var(--muted)">لا توجد إقفالات بعد.</p>','<button class="btn pri wr" data-act="new-cl">+ إقفال جديد</button>'+(isAdmin()?'<button class="btn wr" data-act="lock-period">🔒 قفل الفترة'+(S.settings.closedUntil?' (حتى '+esc(fdate(S.settings.closedUntil))+')':'')+'</button>':''));
+}
+function openLockPeriod(){
+  openForm({title:'قفل الفترة المحاسبية',submit:'حفظ',done:'تم حفظ تاريخ القفل',
+    fields:[{k:'closedUntil',label:'قفل كل ما تاريخه حتى (شاملاً) — اتركه فارغاً لفتح كل الفترات',type:'date',full:true}],
+    values:{closedUntil:S.settings.closedUntil||''},
+    onSubmit:function(v){return setDoc('settings','main',Object.assign({},S.settings,{closedUntil:v.closedUntil||''}));}});
 }
 
 /* ---------- backup / restore ---------- */
@@ -4329,7 +4390,7 @@ function shell(){
   var tabs=items.length>5?items.slice(0,4).map(navBtn).join('')+'<button class="nv" data-act="more">'+ICO.more+'<span>المزيد</span></button>':items.map(navBtn).join('');
   $('#app').innerHTML='<div class="shell"><aside class="side"><div class="brandrow">'+MARK+'<div><b>'+esc(ag)+'</b><small>نظام الحسابات</small></div></div><nav>'+items.map(navBtn).join('')+'</nav>'
     +'<div class="sidefoot"><button class="btn sm" data-act="theme" aria-label="تبديل الوضع الداكن" title="الوضع الداكن / الفاتح" style="margin-bottom:8px">◐ الوضع الداكن</button><div class="me"><img src="'+esc(S.me.avatarUrl||'')+'" alt="" width="32" height="32"><span>'+esc(S.me.name||'مستخدم')+'</span></div>'+roleChip()+'</div></aside>'
-    +'<main class="main"><div class="mbar">'+MARK+'<b>'+esc(ag)+'</b><span class="sp"></span><button class="btn sm" data-act="home" aria-label="الرئيسية">⌂ الرئيسية</button><button class="btn sm" data-act="theme" aria-label="تبديل الوضع الداكن">◐</button>'+roleChip()+'</div>'+(S.readonly?'<div class="note" style="margin:12px 16px 0">حسابك بصلاحية القراءة فقط.</div>':'')+'<div id="view"></div></main>'
+    +'<main class="main"><div class="mbar">'+MARK+'<b>'+esc(ag)+'</b><span class="sp"></span><button class="btn sm" data-act="gs" aria-label="بحث شامل">🔍</button><button class="btn sm" data-act="home" aria-label="الرئيسية">⌂ الرئيسية</button><button class="btn sm" data-act="theme" aria-label="تبديل الوضع الداكن">◐</button>'+roleChip()+'</div>'+(S.readonly?'<div class="note" style="margin:12px 16px 0">حسابك بصلاحية القراءة فقط.</div>':'')+'<div id="view"></div></main>'
     +'<nav class="tabbar">'+tabs+'</nav></div>';
   $('#root').classList.toggle('ro',S.readonly);
 }
@@ -4426,6 +4487,9 @@ var ACT={
   'pg-list':function(id){openManifest(id);},
   'theme':function(){themeToggle();},
   'home':function(){closeModal();go('home');},
+  'lock-period':function(){closeModal();openLockPeriod();},
+  'gs':function(){openGlobalSearch();},
+  'rc-su':function(id){closeModal();openReconcile(id);},
   'wa-tpl':function(id){openWaTemplates(id);},
   'qt':function(id){openQuote(id);},
   'new-qt':function(){openQuoteForm();},

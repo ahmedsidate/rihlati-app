@@ -9,7 +9,7 @@
     key: 'sb_publishable_sMWwxTFswhtcU3qHCmyikg_-SPz-jsM'
   };
   if (window.RH_CONFIG) { for (var ck in window.RH_CONFIG) CFG[ck] = window.RH_CONFIG[ck]; }
-  var APP_VERSION = '1.5 (ديسمبر 2026)';
+  var APP_VERSION = '1.6 (ديسمبر 2026)';
   var POLL_MS = 10000, OVERLAP = 100, BATCH_BYTES = 700000;
 
   /* ---------- helpers ---------- */
@@ -201,9 +201,14 @@
     return true;
   }
   var GUARDED = { bookings: 1, txns: 1, tickets: 1, customers: 1, pilgrims: 1, programs: 1, suppliers: 1, quotes: 1 };
-  function guard(coll, r, del) {
+  function guard(coll, r, del, nd) {
     if (!profile || profile.role !== 'employee' || !GUARDED[coll]) return null;
     var pm = profile.perms || {};
+    var st = collMap('settings').get('main'), cu = st && st.data && st.data.closedUntil;
+    if (cu) {
+      var ds = [r && r.data && !r.deleted ? r.data.date : '', nd && nd.date].filter(Boolean);
+      if (ds.some(function (x) { return String(x) <= cu; })) return permErr('الفترة مقفلة حتى ' + cu + '. اطلب ذلك من المدير.');
+    }
     var existing = r && r.data && Object.keys(r.data).length && !r.deleted;
     if (!existing) return null;
     if (del && pm.noDelete) return permErr('الحذف غير مسموح لحسابك. اطلب ذلك من المدير.');
@@ -217,7 +222,7 @@
   function putDoc(coll, id, data, del) {
     if (!roleOk(coll)) return Promise.reject(permErr());
     var m = collMap(coll), r = m.get(id);
-    var ge = guard(coll, r, del); if (ge) return Promise.reject(ge);
+    var ge = guard(coll, r, del, data); if (ge) return Promise.reject(ge);
     if (!r) { r = { k: coll + '/' + id, coll: coll, id: id, data: {}, deleted: false, dirty: false, v: 0 }; m.set(id, r); }
     if (!del) r.data = clone(data) || {};
     r.deleted = !!del; r.dirty = true; r.v = (r.v || 0) + 1;
