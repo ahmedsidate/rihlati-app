@@ -9,7 +9,7 @@
     key: 'sb_publishable_sMWwxTFswhtcU3qHCmyikg_-SPz-jsM'
   };
   if (window.RH_CONFIG) { for (var ck in window.RH_CONFIG) CFG[ck] = window.RH_CONFIG[ck]; }
-  var APP_VERSION = '1.2 (ديسمبر 2026)';
+  var APP_VERSION = '1.3 (ديسمبر 2026)';
   var POLL_MS = 10000, OVERLAP = 100, BATCH_BYTES = 700000;
 
   /* ---------- helpers ---------- */
@@ -200,9 +200,24 @@
     if (coll === 'settings' && r !== 'admin') return false;
     return true;
   }
+  var GUARDED = { bookings: 1, txns: 1, tickets: 1, customers: 1, pilgrims: 1, programs: 1, suppliers: 1, quotes: 1 };
+  function guard(coll, r, del) {
+    if (!profile || profile.role !== 'employee' || !GUARDED[coll]) return null;
+    var pm = profile.perms || {};
+    var existing = r && r.data && Object.keys(r.data).length && !r.deleted;
+    if (!existing) return null;
+    if (del && pm.noDelete) return permErr('الحذف غير مسموح لحسابك. اطلب ذلك من المدير.');
+    var days = Number(pm.lockDays) || 0;
+    if (days > 0) {
+      var t = Number(r.data.createdAt) || Date.parse(r.data.date || '') || 0;
+      if (t && (Date.now() - t) > days * 864e5) return permErr('لا يمكنك تعديل سجل مضى عليه أكثر من ' + days + ' يوم. اطلب ذلك من المدير.');
+    }
+    return null;
+  }
   function putDoc(coll, id, data, del) {
     if (!roleOk(coll)) return Promise.reject(permErr());
     var m = collMap(coll), r = m.get(id);
+    var ge = guard(coll, r, del); if (ge) return Promise.reject(ge);
     if (!r) { r = { k: coll + '/' + id, coll: coll, id: id, data: {}, deleted: false, dirty: false, v: 0 }; m.set(id, r); }
     if (!del) r.data = clone(data) || {};
     r.deleted = !!del; r.dirty = true; r.v = (r.v || 0) + 1;
@@ -385,14 +400,14 @@
   function touchMe() {
     return api('/rest/v1/rpc/rh_touch', { method: 'POST', body: {} }).then(function (p) {
       if (!p) { var e = new Error('not-staff'); e.notStaff = true; throw e; }
-      profile = { role: p.role, name: p.name || '', email: p.email, uid: p.uid };
+      profile = { role: p.role, name: p.name || '', email: p.email, uid: p.uid, perms: p.perms || {} };
       return metaSet('profile', profile).then(function () {
         if (bootedRole && bootedRole !== profile.role) { setStatus('تغيّرت صلاحياتك — يُعاد التحميل…'); setTimeout(function () { location.reload(); }, 1200); }
       });
     });
   }
   function loadStaff() {
-    return api('/rest/v1/rh_staff?select=email,name,role,uid&order=created_at.asc').then(function (rows) {
+    return api('/rest/v1/rh_staff?select=email,name,role,uid,perms&order=created_at.asc').then(function (rows) {
       staffList = rows || []; return metaSet('staff', staffList);
     });
   }
@@ -641,6 +656,19 @@
     document.body.appendChild(overlay);
     var listBox = el('div'), msgBox = el('div');
     function say(t, c) { msgBox.className = 'rh-msg ' + (c || ''); msgBox.textContent = t; drawList(); }
+    function permBox(s) {
+      var pm = s.perms || {}, nd = el('input', { type: 'checkbox' }), ld = el('input', { type: 'number', min: '0', step: '1', style: 'width:90px', value: String(pm.lockDays || 0) });
+      nd.checked = !!pm.noDelete;
+      var sv = el('button', { class: 'rh-btn sm pri', type: 'button', text: 'حفظ القيود', on: { click: function () {
+        var np = { noDelete: nd.checked, lockDays: Math.max(0, Math.floor(Number(ld.value) || 0)) };
+        api('/rest/v1/rh_staff?email=eq.' + encodeURIComponent(s.email), { method: 'PATCH', body: { perms: np }, headers: { Prefer: 'return=minimal' } })
+          .then(function () { s.perms = np; metaSet('staff', staffList); say('تم حفظ القيود. تسري عند فتح الموظف للتطبيق.', 'good'); }, function () { say('تعذّر الحفظ.', 'bad'); });
+      } } });
+      return el('div', { class: 'rh-perm', style: 'padding:8px 10px;margin:-4px 0 8px;border:1px dashed var(--line,#D6E0E0);border-radius:9px;display:grid;gap:8px;font-size:14px' }, [
+        el('label', { style: 'display:flex;gap:8px;align-items:center;margin:0' }, [nd, 'منع الحذف']),
+        el('label', { style: 'display:flex;gap:8px;align-items:center;margin:0' }, [ld, 'منع تعديل السجلات الأقدم من هذا العدد من الأيام (0 = بلا قيد)']),
+        sv]);
+    }
     function drawList() {
       while (listBox.firstChild) listBox.removeChild(listBox.firstChild);
       staffList.forEach(function (s) {
@@ -654,6 +682,7 @@
               .then(function () { s.role = sel.value; say('تم تحديث الدور.', 'good'); }, function () { say('تعذّر التحديث (تحقق من الاتصال).', 'bad'); });
           });
           row.appendChild(sel);
+          if (s.role === 'employee') row.appendChild(el('button', { class: 'rh-btn sm', type: 'button', text: 'قيود', on: { click: function () { var o = row.nextSibling; if (o && o.className === 'rh-perm') { o.remove(); return; } row.parentNode.insertBefore(permBox(s), row.nextSibling); } } }));
           row.appendChild(el('button', { class: 'rh-btn sm', type: 'button', text: 'إزالة', on: { click: function () {
             if (!confirm('إزالة ' + (s.name || s.email) + ' من الموظفين؟')) return;
             api('/rest/v1/rh_staff?email=eq.' + encodeURIComponent(s.email), { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
@@ -708,7 +737,7 @@
   var userApi = {
     canEdit: function () { return Promise.resolve(!!(profile && profile.role === 'admin')); },
     can: function (s) { return Promise.resolve(s === 'data.write' ? !!(profile && (profile.role === 'admin' || profile.role === 'employee')) : true); },
-    me: function () { return Promise.resolve(profile ? { id: profile.uid || (session && session.uid) || '', name: profile.name || profile.email, email: profile.email } : null); },
+    me: function () { return Promise.resolve(profile ? { id: profile.uid || (session && session.uid) || '', name: profile.name || profile.email, email: profile.email, perms: profile.perms || {} } : null); },
     profiles: function (ids) {
       var out = {};
       (staffList || []).forEach(function (s) { if (s.uid && (!ids || ids.indexOf(s.uid) >= 0)) out[s.uid] = { name: s.name || s.email }; });
@@ -782,7 +811,7 @@
       });
     }
   };
-  window.RH = { sync: sync, openStaff: openStaff, signOut: signOut, net: net, pending: pendingCount, role: function () { return profile && profile.role; } };
+  window.RH = { rpc: function (n, b) { return api('/rest/v1/rpc/' + n, { method: 'POST', body: b || {} }); }, sync: sync, openStaff: openStaff, signOut: signOut, net: net, pending: pendingCount, role: function () { return profile && profile.role; } };
 
   /* ---------- service worker ---------- */
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !window.RH_NO_SW) {
