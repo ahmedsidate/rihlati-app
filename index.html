@@ -2583,7 +2583,7 @@ function bspSummary(){
 function viewBsp(){
   var agIds={};pendingTickets().forEach(function(k){agIds[k.supplierId]=1;});
   var opts='<option value="all">كل الوكالات</option>'+Object.keys(agIds).map(function(id){var s=IDX.su.get(id);return {id:id,n:s?s.name:'—'};}).sort(function(a,b){return a.n.localeCompare(b.n,'ar');}).map(function(x){return '<option value="'+esc(x.id)+'"'+(S.f.bs.ag===x.id?' selected':'')+'>'+esc(x.n)+'</option>';}).join('');
-  return head('تذاكر قيد الفوترة (BSP)','<button class="btn pri wr" data-act="new-tk">+ تذكرة جديدة</button>')
+  return head('تذاكر قيد الفوترة (BSP)','<button class="btn pri wr" data-act="new-tk">+ تذكرة جديدة</button><button class="btn wr" data-act="new-tkb">⚡ إدخال سريع</button>')
     +'<p style="color:var(--muted);margin:-4px 0 12px">تذاكر أُصدرت ولم تُفوتَر بعد في BSP، وما زالت تُعدَّل وتُعاد كل يوم. <b>لا تدخل حساب الوكالة</b> حتى تضغط «تأكيد الفوترة».</p>'
     +bspSummary()+'<div class="toolbar"><input type="search" id="q" data-search="bs" placeholder="ابحث باسم الراكب أو رقم التذكرة أو الوجهة…" value="'+esc(S.f.bs.q)+'" aria-label="بحث"><select data-sel="bs-ag" aria-label="الوكالة">'+opts+'</select></div><div id="list">'+listBsp()+'</div>';
 }
@@ -2680,13 +2680,65 @@ function viewTickets(){
   var f=S.f.tk,adm=isAdmin();
   var ags={all:'كل الوكالات'};
   S.suppliers.slice().sort(function(a,b){return a.name.localeCompare(b.name,'ar');}).forEach(function(s){ags[s.id]=s.name;});
-  return head('تذاكر الوكالات','<button class="btn pri wr" data-act="new-tk">+ تذكرة جديدة</button>'+(adm?'<button class="btn wr" data-act="new-rf">استرجاع تذكرة</button>':''))
+  return head('تذاكر الوكالات','<button class="btn pri wr" data-act="new-tk">+ تذكرة جديدة</button><button class="btn wr" data-act="new-tkb">⚡ إدخال سريع</button>'+(adm?'<button class="btn wr" data-act="new-rf">استرجاع تذكرة</button>':''))
     +'<p style="color:var(--muted);margin:-6px 0 14px">تذاكر الوكالات الشريكة في الاتجاهين: ما قُطع عندها (علينا لها) وما قطعته عندنا (لنا عندها). السعر والعمولة يُضافان إلى حساب الوكالة، والتذكرة المسترجعة تُخصم منه.</p>'
     +'<div class="toolbar"><input type="search" id="q" data-search="tk" placeholder="ابحث باسم الراكب أو رقم الحجز أو رقم التذكرة أو الخطوط…" value="'+esc(f.q)+'" aria-label="بحث">'
     +'<select data-sel="tk-ag" aria-label="الوكالة">'+opts(ags,f.ag)+'</select>'
     +'<select data-sel="tk-dir" aria-label="الاتجاه">'+opts({all:'كل الاتجاهات',out:'قُطعت عند الوكالات',in:'قُطعت عندنا'},f.dir)+'</select>'
 +'</div>'
     +'<div id="list">'+listTickets()+'</div>';
+}
+/* إدخال سريع لعدة تذاكر دفعة واحدة */
+var TKB=null;
+function tkbRowHtml(i){
+  var adm=isAdmin();
+  return '<tr data-r="'+i+'"><td><input class="tkb" data-f="passenger" placeholder="اسم الراكب"></td><td><input class="tkb" data-f="ticketNo" placeholder="رقم التذكرة" dir="ltr"></td><td><input class="tkb" data-f="route" placeholder="الوجهة"></td><td><input class="tkb" data-f="fare" inputmode="decimal" placeholder="السعر" style="width:90px"></td>'+(adm?'<td><input class="tkb" data-f="commission" inputmode="decimal" placeholder="العمولة" style="width:80px"></td>':'')+'<td><button class="btn sm" data-act="tkb-del" aria-label="حذف السطر">×</button></td></tr>';
+}
+function openTicketBatch(agencyId){
+  var adm=isAdmin();
+  var ag=S.suppliers.filter(function(x){return x.type==='agency';}).sort(function(a,b){return a.name.localeCompare(b.name,'ar');});
+  TKB={n:5};
+  var body='<div class="grid2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px">'
+    +'<label>الوكالة<select id="tkb_ag"><option value="">اختر…</option>'+ag.map(function(x){return '<option value="'+x.id+'"'+(x.id===agencyId?' selected':'')+'>'+esc(x.name)+'</option>';}).join('')+'</select></label>'
+    +'<label>الاتجاه<select id="tkb_dir">'+TK_DIR.map(function(d){return '<option value="'+d[0]+'">'+esc(d[1])+'</option>';}).join('')+'</select></label>'
+    +'<label>التاريخ<input type="date" id="tkb_date" value="'+todayStr()+'"></label>'
+    +'<label>شركة الخطوط (للكل)<input id="tkb_air" placeholder="مثال: RAM"></label>'
+    +(adm?'<label>الفوترة<select id="tkb_bsp"><option value="">حسب الاتجاه (الافتراضي)</option><option value="pending">قيد الفوترة</option><option value="billed">مفوترة</option></select></label>':'')
+    +'</div><div class="tw"><table class="tbl" id="tkb_t"><thead><tr><th>الراكب</th><th>رقم التذكرة</th><th>الوجهة</th><th>السعر</th>'+(adm?'<th>العمولة</th>':'')+'<th></th></tr></thead><tbody>'+[0,1,2,3,4].map(tkbRowHtml).join('')+'</tbody></table></div>'
+    +'<p style="color:var(--muted);font-size:13px">اضغط Enter في آخر خانة لإضافة سطر جديد. الأسطر الفارغة تُتجاهل.</p>';
+  showDetail('إدخال سريع لعدة تذاكر',body,'<button class="btn" data-act="tkb-add">+ سطر</button><span class="sp"></span><button class="btn pri wr" data-act="tkb-save">حفظ الكل</button>');
+  function setDir(){var x=IDX.su.get($('#tkb_ag').value);if(x&&x.dir==='in')$('#tkb_dir').value='in';else if(x&&x.dir!=='both')$('#tkb_dir').value='out';}
+  $('#tkb_ag').onchange=setDir;setDir();
+  var t=$('#tkb_t');
+  t.addEventListener('keydown',function(e){
+    if(e.key!=='Enter')return;
+    var inp=e.target;if(!inp.classList||!inp.classList.contains('tkb'))return;
+    e.preventDefault();var all=[].slice.call(t.querySelectorAll('input.tkb')),i=all.indexOf(inp);
+    if(i===all.length-1){tkbAdd();all=[].slice.call(t.querySelectorAll('input.tkb'));}
+    if(all[i+1])all[i+1].focus();
+  });
+  setTimeout(function(){var f=t.querySelector('input.tkb');if(f)f.focus();},50);
+}
+function tkbAdd(){var tb=$('#tkb_t tbody');tb.insertAdjacentHTML('beforeend',tkbRowHtml(TKB.n++));}
+function tkbSave(){
+  var sid=$('#tkb_ag').value,dir=$('#tkb_dir').value==='in'?'in':'out',date=$('#tkb_date').value,air=$('#tkb_air').value.trim(),adm=isAdmin();
+  if(!sid){toast('اختر الوكالة','bad');return;}
+  if(!date){toast('حدد التاريخ','bad');return;}
+  var bspSel=adm&&$('#tkb_bsp')?$('#tkb_bsp').value:'';
+  var rows=[].slice.call($('#tkb_t tbody').querySelectorAll('tr')).map(function(tr){
+    var o={};[].forEach.call(tr.querySelectorAll('input.tkb'),function(i){o[i.dataset.f]=i.value.trim();});return o;
+  }).filter(function(o){return o.passenger||o.ticketNo||o.route||o.fare;});
+  if(!rows.length){toast('لا توجد أسطر لحفظها','bad');return;}
+  for(var i=0;i<rows.length;i++){
+    if(!rows[i].passenger){toast('السطر '+(i+1)+': اسم الراكب مطلوب','bad');return;}
+    if(!(num(rows[i].fare)>0)){toast('السطر '+(i+1)+': أدخل سعر التذكرة','bad');return;}
+  }
+  var bsp=bspSel||(dir==='in'?'billed':'pending'),now=Date.now(),btn=$('[data-act="tkb-save"]');if(btn)btn.disabled=true;
+  Promise.all(rows.map(function(r,i){
+    var d={by:S.uid,createdAt:now+i,passenger:r.passenger,ticketNo:r.ticketNo||'',pnr:'',airline:air,route:r.route||'',date:date,travelDate:'',supplierId:sid,dir:dir,refund:false,fare:num(r.fare),commission:adm?num(r.commission):0,note:'',bsp:bsp};
+    if(bsp==='billed')d.billedAt=todayStr();
+    return setDoc('tickets',nid(),d);
+  })).then(function(){closeModal();toast('تم حفظ '+rows.length+' تذكرة');},function(e){if(btn)btn.disabled=false;toast(errMsg(e),'bad');});
 }
 function openTicketForm(id,agencyId,pre){
   var old=id?IDX.tk.get(id):null,adm=isAdmin();
@@ -4219,6 +4271,39 @@ function alertsCard(){
 }
 
 
+function pushCard(){
+  setTimeout(pushStatus,60);
+  return '<section class="card" style="margin-bottom:14px"><h3>إشعارات الهاتف (خارج التطبيق)</h3><p style="color:var(--muted);margin-bottom:10px">يصلك إشعار على هذا الجهاز عند أي حركة يجريها موظف (حجز، سند، تذكرة، عميل…) حتى والتطبيق مغلق. تُجمَّع الحركات كل دقيقة. فعّلها على كل جهاز تريده. على iPhone يجب أولاً «إضافة إلى الشاشة الرئيسية».</p><div class="acts wr"><button class="btn pri" id="pushbtn" data-act="push-on">تفعيل الإشعارات</button><span id="pushst" style="color:var(--muted)"></span></div></section>';
+}
+function b64u(s){var p='='.repeat((4-s.length%4)%4),b=(s+p).replace(/-/g,'+').replace(/_/g,'/'),r=atob(b),o=new Uint8Array(r.length);for(var i=0;i<r.length;i++)o[i]=r.charCodeAt(i);return o;}
+function pushSupported(){return 'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window&&window.RH&&window.RH.rpc;}
+function pushStatus(){
+  var st=$('#pushst'),bt=$('#pushbtn');if(!st||!bt)return;
+  if(!pushSupported()){st.textContent='متصفحك لا يدعم الإشعارات هنا.';bt.disabled=true;return;}
+  navigator.serviceWorker.getRegistration().then(function(reg){return reg&&reg.pushManager.getSubscription();}).then(function(sub){
+    if(!$('#pushbtn'))return;
+    if(sub){bt.textContent='إيقاف الإشعارات على هذا الجهاز';bt.dataset.act='push-off';st.textContent='✓ مفعّلة على هذا الجهاز';}
+    else{bt.textContent='تفعيل الإشعارات';bt.dataset.act='push-on';st.textContent=Notification.permission==='denied'?'محجوبة في إعدادات المتصفح.':'';}
+  });
+}
+function pushOn(){
+  if(!pushSupported()){toast('غير مدعوم على هذا المتصفح','bad');return;}
+  Notification.requestPermission().then(function(perm){
+    if(perm!=='granted'){toast('لم تُمنح صلاحية الإشعارات','bad');return;}
+    return navigator.serviceWorker.ready.then(function(reg){
+      return window.RH.rpc('rh_push_key').then(function(key){
+        return reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(key)});
+      }).then(function(sub){return window.RH.rpc('rh_push_subscribe',{p_sub:JSON.parse(JSON.stringify(sub))});})
+      .then(function(){toast('تم تفعيل الإشعارات');pushStatus();});
+    });
+  }).catch(function(e){toast('تعذّر التفعيل: '+(e&&e.message||e),'bad');});
+}
+function pushOff(){
+  navigator.serviceWorker.getRegistration().then(function(reg){return reg&&reg.pushManager.getSubscription();}).then(function(sub){
+    if(!sub)return;var ep=sub.endpoint;
+    return window.RH.rpc('rh_push_unsubscribe',{p_endpoint:ep}).then(function(){return sub.unsubscribe();});
+  }).then(function(){toast('أُوقفت الإشعارات');pushStatus();},function(e){toast('تعذّر الإيقاف','bad');});
+}
 function srvBackupCard(){
   return '<section class="card" style="margin-bottom:14px"><h3>نسخ الخادم التلقائية</h3><p style="color:var(--muted);margin-bottom:10px">يحفظ الخادم نسخة كاملة من بياناتك تلقائياً كل ليلة (آخر 12 نسخة)، دون أي تدخل منك. يمكنك حفظ نسخة فورية أو تنزيل أي نسخة كملف واستعادته من «استعادة نسخة».</p><div class="acts"><button class="btn" data-act="srv-bk">عرض نسخ الخادم</button></div></section>';
 }
@@ -4362,7 +4447,7 @@ function viewSettings(){
     +'<section class="card" style="margin-bottom:14px"><h3>الموظفون وصلاحياتهم</h3><ol class="guide"><li>اضغط <b>إدارة الموظفين</b> وأضف بريد الموظف مع اسمه ودوره.</li><li><b>موظف</b>: يسجّل الحجوزات والعملاء وسندات القبض ولا يرى الأرباح ولا التقارير ولا الإعدادات.</li><li><b>مدير</b>: واجهة الإدارة الكاملة. <b>قراءة فقط</b>: يعرض دون تعديل.</li><li>يفتح الموظف رابط التطبيق ويدخل ببريده ثم الرمز الذي يصله. يعمل التطبيق دون إنترنت وتُرفع التعديلات تلقائياً عند عودة الاتصال.</li></ol>'
     +'<div class="acts wr" style="margin-top:10px"><button class="btn pri" data-act="staff-open">إدارة الموظفين</button></div>'
     +'<p style="color:var(--muted);margin-top:10px">زر «معاينة كموظف» في القائمة يعرض لك ما يراه الموظف.</p></section>'
-    +backupCard()+srvBackupCard()
+    +backupCard()+srvBackupCard()+pushCard()
     +'<section class="card flush"><h3 style="padding:16px 18px 0">نشاط الموظفين</h3>'+(empRows?'<div class="tw"><table class="tbl"><thead><tr><th>الاسم</th><th>الحجوزات</th><th>سندات القبض</th></tr></thead><tbody>'+empRows+'</tbody></table></div>':emptyBox('لا نشاط مسجّل بعد'))+'</section>';
 }
 
@@ -4487,6 +4572,8 @@ var ACT={
   'pg-list':function(id){openManifest(id);},
   'theme':function(){themeToggle();},
   'home':function(){closeModal();go('home');},
+  'push-on':function(){pushOn();},
+  'push-off':function(){pushOff();},
   'lock-period':function(){closeModal();openLockPeriod();},
   'gs':function(){openGlobalSearch();},
   'rc-su':function(id){closeModal();openReconcile(id);},
@@ -4552,6 +4639,10 @@ var ACT={
   'unplan-bk':function(id){var b=IDX.bk.get(id);if(!b)return;var o=Object.assign({},stripId(b));delete o.plan;setDoc('bookings',id,o).then(function(){toast('أُلغي جدول الأقساط');openBooking(id);},function(e){toast(errMsg(e),'bad');});},
   'pay-bk':function(id){var b=IDX.bk.get(id);openReceiptForm({customerId:b?b.customerId:'',bookingId:id});},
   'new-tk':function(){openTicketForm(null);},
+  'new-tkb':function(){closeModal();openTicketBatch();},
+  'tkb-add':function(){tkbAdd();},
+  'tkb-del':function(id,v,el){var tr=el.closest('tr');if(tr&&tr.parentNode.children.length>1)tr.remove();},
+  'tkb-save':function(){tkbSave();},
   'new-tk-su':function(id){closeModal();openTicketForm(null,id);},
   'edit-tk':function(id){openTicketForm(id);},
   'del-tk':function(id){deleteTicket(id);},

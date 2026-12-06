@@ -1,6 +1,6 @@
 /* رحلتي — Service Worker: يخزّن الصفحة وملفاتها ليعمل التطبيق دون إنترنت.
    طلبات Supabase لا تُخزَّن هنا (تتولاها طبقة المزامنة داخل التطبيق). */
-const VERSION = 'rehlati-v10';
+const VERSION = 'rehlati-v11';
 const SHELL = ['./', './index.html', './shim.js', './guide.html', './logo.png', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
@@ -36,4 +36,19 @@ self.addEventListener('fetch', (e) => {
     if (isShell) { const idx = await cache.match('./index.html'); if (idx) return idx; }
     return new Response('', { status: 504, statusText: 'offline' });
   })());
+});
+
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'وكالة رحلتي', {
+    body: d.body || '', tag: d.tag || 'rh', renotify: true, icon: './icon-192.png', badge: './icon-192.png', dir: 'rtl', lang: 'ar'
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => {
+    for (const c of cs) { if ('focus' in c) return c.focus(); }
+    return self.clients.openWindow('./');
+  }));
 });
