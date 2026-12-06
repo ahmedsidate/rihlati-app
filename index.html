@@ -1332,7 +1332,8 @@ function reindex(){
   });
   S.bookings.forEach(function(b){
     if(!live(b))return;
-    if(b.customerId)CBILL[b.customerId]=(CBILL[b.customerId]||0)+num(b.price);
+    if(b.buyerAgencyId){ICHG[b.buyerAgencyId]=(ICHG[b.buyerAgencyId]||0)+num(b.price);PAID[b.id]=(PAID[b.id]||0)+num(b.price);}
+    else if(b.customerId)CBILL[b.customerId]=(CBILL[b.customerId]||0)+num(b.price);
     if(b.supplierId)SCOST[b.supplierId]=(SCOST[b.supplierId]||0)+num(b.cost);
     if(b.programId)PSEATS[b.programId]=(PSEATS[b.programId]||0)+Math.max(1,num(b.pax));
   });
@@ -1395,7 +1396,7 @@ function summary(from,to){
 /* ---------- modal + forms ---------- */
 var CUR=null;
 function lockScroll(on){document.documentElement.style.overflow=on?'hidden':'';}
-function openModal(html,dismiss){var el=$('#modal');el.innerHTML=html;el.dataset.dismiss=dismiss?'1':'';el.hidden=false;lockScroll(true);var s=el.firstElementChild;if(s)s.scrollTop=0;}
+function openModal(html,dismiss){var el=$('#modal');html=html.replace('<button class="x" data-act="close"','<button class="x" data-act="home" aria-label="الرئيسية" title="الرئيسية" style="width:auto;padding:0 10px">⌂</button><button class="x" data-act="close"');el.innerHTML=html;el.dataset.dismiss=dismiss?'1':'';el.hidden=false;lockScroll(true);var s=el.firstElementChild;if(s)s.scrollTop=0;}
 function closeModal(){var el=$('#modal');el.hidden=true;el.innerHTML='';CUR=null;lockScroll(false);}
 function confirmBox(msg,label,fn){
   openModal('<div class="sheet small"><div class="sheet-b"><p class="cmsg">'+esc(msg)+'</p></div><div class="sheet-f"><span class="sp"></span><button class="btn" data-act="close">إلغاء</button><button class="btn danger-fill" id="cok">'+esc(label)+'</button></div></div>',true);
@@ -1664,7 +1665,7 @@ function bookingDoc(b){
     +kv('الوصف / الوجهة',esc(b.title),true)+kv('تاريخ السفر',esc(fdate(b.travelDate)))+kv('عدد المسافرين',esc(b.pax||1))
     +(b.ref?kv('مرجع الحجز (PNR)','<bdi class="n">'+esc(b.ref)+'</bdi>'):'')+(pr?kv('البرنامج',esc(pr.name)):'')
     +kv('سعر البيع',m(b.price))+kv('المدفوع',m(paid))+kv('المتبقي',live(b)?(due<=0.005?pill('مسدّد','good'):'<span class="neg">'+m(due)+'</span>'):'—')
-    +(adm?kv('التكلفة',m(b.cost))+kv('الربح',m(num(b.price)-num(b.cost)))+(su?kv('المورد',esc(su.name)):''):'')
+    +(adm?kv('التكلفة',m(b.cost))+kv('الربح',m(num(b.price)-num(b.cost)))+(su?kv('المورد',esc(su.name)):''):'')+(b.buyerAgencyId&&IDX.su.get(b.buyerAgencyId)?kv('وكالة مشترية (بسعر البيع)',esc(IDX.su.get(b.buyerAgencyId).name)):'')
     +kv('سجّله',esc(empName(b.by)))+(b.note?kv('ملاحظات',esc(b.note),true):'')+'</dl>'
     +'<h4>الدفعات</h4>'+(pays.length?'<div class="rows">'+pays.map(function(t){return '<button class="row" data-act="tx" data-id="'+t.id+'"><span class="r1"><b>سند #'+esc(t.no)+'</b><small>'+esc(METHODS[t.method]||'')+'</small></span><span class="r2">'+esc(fdate(t.date))+' · <b class="pos">'+m(t.amount)+'</b></span></button>';}).join('')+'</div>':'<p style="color:var(--muted)">لا توجد دفعات مسجّلة.</p>');
   return body+instBlock(b)+pilgrimsOfBooking(b);
@@ -1711,7 +1712,8 @@ function openBookingForm(id,pre){
   var v=old?Object.assign({},old):Object.assign({date:todayStr(),pax:1,status:'pending',type:'flight'},pre||{});
   var custOpts=[['','اختر العميل…'],['__new','+ عميل جديد']].concat(S.customers.slice().sort(function(a,b){return a.name.localeCompare(b.name,'ar');}).map(function(c){return [c.id,c.name+(c.phone?' — '+c.phone:'')];}));
   var progOpts=[['','بدون برنامج']].concat(S.programs.slice().sort(function(a,b){return (a.dep||'').localeCompare(b.dep||'');}).map(function(p){return [p.id,p.name+' ('+fdate(p.dep)+')'];}));
-  var supOpts=[['','غير محدد']].concat(S.suppliers.map(function(s){return [s.id,s.name];}));
+  var supOpts=[['','— لا شيء —']].concat(S.suppliers.filter(function(s){return !(s.type==='agency'&&s.dir==='in');}).map(function(s){return [s.id,s.name+(s.type==='agency'?' (وكالة)':'')];}));
+  var buyOpts=[['','— لا شيء —']].concat(S.suppliers.filter(function(s){return s.type==='agency'&&(s.dir==='in'||s.dir==='both');}).map(function(s){return [s.id,s.name];}));
   var statusOpts=Object.keys(STATUS).map(function(k){return [k,STATUS[k][0]];});
   var fields=[
     {k:'customerId',label:'العميل',type:'select',options:custOpts,req:true,full:true},
@@ -1726,7 +1728,9 @@ function openBookingForm(id,pre){
     {k:'pax',label:'عدد المسافرين',type:'money',def:1,positive:true,req:true},
     {k:'price',label:'سعر البيع',type:'money',req:true,positive:true}
   ];
-  if(adm){fields.push({k:'cost',label:'التكلفة (من المورد)',type:'money',ph:'0'});fields.push({k:'supplierId',label:'المورد',type:'select',options:supOpts});}
+  if(adm)fields.push({k:'cost',label:'التكلفة (من المورد)',type:'money',ph:'0'});
+  fields.push({k:'supplierId',label:'الوكالة/المورد المقطوعة عنده التذكرة أو الخدمة (يُرحَّل لحسابه بسعر التكلفة)',type:'select',options:supOpts,full:true});
+  if(buyOpts.length>1)fields.push({k:'buyerAgencyId',label:'وكالة تقطع عندنا (يُرحَّل لحسابها بسعر البيع بدل العميل)',type:'select',options:buyOpts,full:true});
   fields.push({k:'status',label:'الحالة',type:'select',options:statusOpts});
   fields.push({k:'note',label:'ملاحظات',type:'textarea',full:true});
   openForm({
@@ -2463,7 +2467,8 @@ function acctStatement(entries){
 }
 function agEntries(id){
   var ent=[];
-  S.bookings.forEach(function(b){if(b.supplierId===id&&live(b)&&num(b.cost))ent.push({date:b.date,t:num(b.createdAt),text:'حجز #'+b.no+' — '+custName(b.customerId),cr:num(b.cost),dr:0});});
+  S.bookings.forEach(function(b){if(b.supplierId===id&&live(b)&&num(b.cost))ent.push({date:b.date,t:num(b.createdAt),text:'حجز #'+b.no+' — '+custName(b.customerId),cr:num(b.cost),dr:0});
+    if(b.buyerAgencyId===id&&live(b)&&num(b.price))ent.push({date:b.date,t:num(b.createdAt),text:'حجز #'+b.no+' (بسعر البيع) — '+custName(b.customerId),cr:0,dr:num(b.price)});});
   S.tickets.forEach(function(k){
     if(k.supplierId!==id||tkPending(k))return;
     var who=(k.passenger||'')+(k.ticketNo?' ('+String(k.ticketNo).replace(/-/g,'\u2011')+')':''),ti=tkIn(k);
@@ -4324,7 +4329,7 @@ function shell(){
   var tabs=items.length>5?items.slice(0,4).map(navBtn).join('')+'<button class="nv" data-act="more">'+ICO.more+'<span>المزيد</span></button>':items.map(navBtn).join('');
   $('#app').innerHTML='<div class="shell"><aside class="side"><div class="brandrow">'+MARK+'<div><b>'+esc(ag)+'</b><small>نظام الحسابات</small></div></div><nav>'+items.map(navBtn).join('')+'</nav>'
     +'<div class="sidefoot"><button class="btn sm" data-act="theme" aria-label="تبديل الوضع الداكن" title="الوضع الداكن / الفاتح" style="margin-bottom:8px">◐ الوضع الداكن</button><div class="me"><img src="'+esc(S.me.avatarUrl||'')+'" alt="" width="32" height="32"><span>'+esc(S.me.name||'مستخدم')+'</span></div>'+roleChip()+'</div></aside>'
-    +'<main class="main"><div class="mbar">'+MARK+'<b>'+esc(ag)+'</b><span class="sp"></span><button class="btn sm" data-act="theme" aria-label="تبديل الوضع الداكن">◐</button>'+roleChip()+'</div>'+(S.readonly?'<div class="note" style="margin:12px 16px 0">حسابك بصلاحية القراءة فقط.</div>':'')+'<div id="view"></div></main>'
+    +'<main class="main"><div class="mbar">'+MARK+'<b>'+esc(ag)+'</b><span class="sp"></span><button class="btn sm" data-act="home" aria-label="الرئيسية">⌂ الرئيسية</button><button class="btn sm" data-act="theme" aria-label="تبديل الوضع الداكن">◐</button>'+roleChip()+'</div>'+(S.readonly?'<div class="note" style="margin:12px 16px 0">حسابك بصلاحية القراءة فقط.</div>':'')+'<div id="view"></div></main>'
     +'<nav class="tabbar">'+tabs+'</nav></div>';
   $('#root').classList.toggle('ro',S.readonly);
 }
@@ -4420,6 +4425,7 @@ var ACT={
   'pg-st':function(id,v){S.f.pg.st=v;renderView();},
   'pg-list':function(id){openManifest(id);},
   'theme':function(){themeToggle();},
+  'home':function(){closeModal();go('home');},
   'wa-tpl':function(id){openWaTemplates(id);},
   'qt':function(id){openQuote(id);},
   'new-qt':function(){openQuoteForm();},
