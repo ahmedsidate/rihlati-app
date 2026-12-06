@@ -1221,6 +1221,7 @@ var NAV=[
   ['bookings','الحجوزات',ICO.bk,'all'],
   ['quotes','عروض الأسعار',ICO.rep,'all'],
   ['tickets','تذاكر الوكالات',ICO.tk,'all'],
+  ['bsp','قيد الفوترة (BSP)',ICO.cal,'all'],
   ['customers','العملاء',ICO.cu,'all'],
   ['pilgrims','المعتمرون والحجاج',ICO.pg,'all'],
   ['reminders','التذكيرات',ICO.bell,'all'],
@@ -1235,11 +1236,11 @@ var NAV=[
 /* ---------- state ---------- */
 var S={db:null,user:null,dl:null,admin:false,preview:false,readonly:false,uid:null,me:{name:'',avatarUrl:'',id:null},
   names:{},ready:{},settings:{},hasSettings:false,settingsLoaded:false,
-  customers:[],suppliers:[],programs:[],bookings:[],txns:[],tickets:[],pilgrims:[],recurring:[],closings:[],quotes:[],reminders:[],audit:[],
+  customers:[],suppliers:[],programs:[],bookings:[],txns:[],tickets:[],pilgrims:[],recurring:[],closings:[],quotes:[],ledger:[],reminders:[],audit:[],
   view:'home',sig:'',setupShown:false,rev:0,
-  f:{rm:{kind:'all',st:'todo',lang:'auto'},pg:{q:'',pr:'all',st:'all'},au:{q:'',coll:'all'},tk:{q:'',ag:'all',due:false,dir:'all'},bk:{q:'',status:'all',type:'all'},cu:{q:''},cb:{kind:'all',period:'month'},rp:{period:'month',from:'',to:'',day:''}}};
+  f:{rm:{kind:'all',st:'todo',lang:'auto'},pg:{q:'',pr:'all',st:'all'},au:{q:'',coll:'all'},tk:{q:'',ag:'all',due:false,dir:'all'},bk:{q:'',status:'all',type:'all'},cu:{q:''},cb:{kind:'all',period:'month'},rp:{period:'month',from:'',to:'',day:''},bs:{q:'',ag:'all'}}};
 var IDX={cu:new Map(),su:new Map(),pr:new Map(),bk:new Map(),tk:new Map(),pg:new Map()};
-var PAID={},CPAID={},SPAID={},CBILL={},SCOST={},PSEATS={},TPAID={},TREF={},SREF={},RFD={},ICHG={},IREF={},IPAID={};
+var PAID={},CPAID={},SPAID={},CBILL={},SCOST={},PSEATS={},TPAID={},TREF={},SREF={},RFD={},ICHG={},IREF={},IPAID={},PEND={},LCR={},LDR={};
 function isAdmin(){return S.admin&&!S.preview;}
 
 /* ---------- helpers ---------- */
@@ -1303,7 +1304,12 @@ function reindex(){
   IDX.bk=new Map(S.bookings.map(function(x){return [x.id,x];}));
   IDX.tk=new Map(S.tickets.map(function(x){return [x.id,x];}));
   IDX.pg=new Map(S.pilgrims.map(function(x){return [x.id,x];}));
-  PAID={};CPAID={};SPAID={};CBILL={};SCOST={};PSEATS={};TPAID={};TREF={};SREF={};RFD={};ICHG={};IREF={};IPAID={};
+  PAID={};CPAID={};SPAID={};CBILL={};SCOST={};PSEATS={};TPAID={};TREF={};SREF={};RFD={};ICHG={};IREF={};IPAID={};PEND={};LCR={};LDR={};
+  S.ledger.forEach(function(l){
+    var c=num(l.cr),d=num(l.dr);
+    if(l.supplierId){LCR[l.supplierId]=(LCR[l.supplierId]||0)+c;LDR[l.supplierId]=(LDR[l.supplierId]||0)+d;}
+    if(l.customerId){CBILL[l.customerId]=(CBILL[l.customerId]||0)+d;CPAID[l.customerId]=(CPAID[l.customerId]||0)+c;}
+  });
   S.txns.forEach(function(t){
     var a=num(t.amount);
     if(t.kind==='in'){
@@ -1317,6 +1323,7 @@ function reindex(){
   S.tickets.forEach(function(k){
     if(!k.supplierId)return;
     var a=tkNet(k),ti=tkIn(k);
+    if(tkPending(k)){var pe=PEND[k.supplierId]||(PEND[k.supplierId]={n:0,out:0,inn:0}),sg0=k.refund?-1:1;if(!k.refund)pe.n++;if(ti)pe.inn+=sg0*a;else pe.out+=sg0*a;return;}
     if(k.refund){
       if(ti)IREF[k.supplierId]=(IREF[k.supplierId]||0)+a;else SREF[k.supplierId]=(SREF[k.supplierId]||0)+a;
       if(k.refundOf){TREF[k.refundOf]=(TREF[k.refundOf]||0)+a;RFD[k.refundOf]=true;}
@@ -1334,8 +1341,8 @@ function custBal(id){return (CBILL[id]||0)-(CPAID[id]||0);}
 /* حساب الوكالة برصيد صافٍ واحد: موجب = علينا لها (دائنة)، سالب = لنا عندها (مدينة).
    دائن: ما استحقّ لها (تذاكر قطعناها عندها) + ما استلمناه منها + ما استرجعته من تذاكرها المقطوعة عندنا.
    مدين: ما دفعناه لها أو خصمته + مرتجعات تذاكرنا عندها + تذاكر قطعتها عندنا (مطلوبة منها). */
-function supCr(id){return (SCOST[id]||0)+(IPAID[id]||0)+(IREF[id]||0);}
-function supDr(id){return (SPAID[id]||0)+(SREF[id]||0)+(ICHG[id]||0);}
+function supCr(id){return (SCOST[id]||0)+(IPAID[id]||0)+(IREF[id]||0)+(LCR[id]||0);}
+function supDr(id){return (SPAID[id]||0)+(SREF[id]||0)+(ICHG[id]||0)+(LDR[id]||0);}
 function supBal(id){return supCr(id)-supDr(id);}
 var SUP_DIR={out:'نقطع التذاكر عندها (علينا لها)',in:'تقطع التذاكر عندنا (لنا عندها)',both:'الاتجاهان'};
 var SUP_DIR_S={out:'نقطع عندها',in:'تقطع عندنا',both:'الاتجاهان'};
@@ -1380,7 +1387,7 @@ function summary(from,to){
       r.expenses+=a;r.byCat[t.category||'other']=(r.byCat[t.category||'other']||0)+a;
     }
   });
-  S.tickets.forEach(function(k){if(!inR(k.date,from,to))return;if(tkIn(k)){if(!k.refund)r.agComm+=num(k.commission);}else r.commission+=num(k.commission);});
+  S.tickets.forEach(function(k){if(tkPending(k)||!inR(tkDate(k),from,to))return;if(tkIn(k)){if(!k.refund)r.agComm+=num(k.commission);}else r.commission+=num(k.commission);});
   r.profit=r.sales-r.cost+r.agComm;r.net=r.profit-r.expenses;
   return r;
 }
@@ -1978,6 +1985,249 @@ function listCustomers(){
       return '<tr data-act="cu" data-id="'+c.id+'"><td class="main" data-l="العميل">'+esc(c.name)+(passportWarn(c)?'<small>'+passportWarn(c)+'</small>':'')+'</td><td data-l="الهاتف">'+(c.phone?'<bdi class="n">'+esc(c.phone)+'</bdi>':'—')+'</td><td data-l="الحجوزات">'+(cnt[c.id]||0)+'</td><td data-l="الرصيد">'+bal+'</td></tr>';
     }).join('')+'</tbody></table></div><div class="foot"><span>عدد العملاء: <b>'+a.length+'</b></span></div></div>';
 }
+/* ---------- importing an account from Excel / CSV ---------- */
+function u16(v,o){return v[o]|(v[o+1]<<8);}
+function u32(v,o){return (v[o]|(v[o+1]<<8)|(v[o+2]<<16)|(v[o+3]<<24))>>>0;}
+function inflateRaw(u8){
+  if(typeof DecompressionStream==='undefined')return Promise.reject(new Error('no-ds'));
+  var ds=new DecompressionStream('deflate-raw'),w=ds.writable.getWriter();
+  w.write(u8);w.close();
+  return new Response(ds.readable).arrayBuffer().then(function(b){return new Uint8Array(b);});
+}
+function zipEntries(u8){
+  var i,eocd=-1,e,off,n,out={};
+  for(i=u8.length-22;i>=Math.max(0,u8.length-66000);i--){if(u32(u8,i)===0x06054b50){eocd=i;break;}}
+  if(eocd<0)throw new Error('not-zip');
+  n=u16(u8,eocd+10);off=u32(u8,eocd+16);
+  for(e=0;e<n;e++){
+    if(u32(u8,off)!==0x02014b50)break;
+    var nl=u16(u8,off+28),el=u16(u8,off+30),cl=u16(u8,off+32);
+    out[new TextDecoder().decode(u8.subarray(off+46,off+46+nl))]={method:u16(u8,off+10),csz:u32(u8,off+20),lo:u32(u8,off+42)};
+    off+=46+nl+el+cl;
+  }
+  return out;
+}
+function zipRead(u8,en){
+  var lo=en.lo,st=lo+30+u16(u8,lo+26)+u16(u8,lo+28),data=u8.subarray(st,st+en.csz);
+  if(en.method===0)return Promise.resolve(data);
+  if(en.method===8)return inflateRaw(data);
+  return Promise.reject(new Error('method'));
+}
+function xmlDoc(u8){return new DOMParser().parseFromString(new TextDecoder().decode(u8),'application/xml');}
+function colIdx(ref){var m=/^([A-Z]+)/.exec(ref||''),n=0,i;if(!m)return 0;for(i=0;i<m[1].length;i++)n=n*26+m[1].charCodeAt(i)-64;return n-1;}
+function xlsxRows(buf){
+  var u8=new Uint8Array(buf),ents=zipEntries(u8);
+  function get(n){return ents[n]?zipRead(u8,ents[n]).then(xmlDoc):Promise.resolve(null);}
+  return Promise.all([get('xl/workbook.xml'),get('xl/_rels/workbook.xml.rels'),get('xl/sharedStrings.xml')]).then(function(r){
+    var wb=r[0],rels=r[1],ss=r[2],path='xl/worksheets/sheet1.xml';
+    if(wb&&rels){
+      var sh=wb.getElementsByTagName('sheet')[0];
+      if(sh){
+        var rid=sh.getAttribute('r:id')||sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id');
+        var rl=[].filter.call(rels.getElementsByTagName('Relationship'),function(x){return x.getAttribute('Id')===rid;})[0];
+        if(rl){var tg=rl.getAttribute('Target');path=tg.charAt(0)==='/'?tg.slice(1):'xl/'+tg.replace(/^\.\//,'');}
+      }
+    }
+    if(!ents[path]){
+      var any=Object.keys(ents).filter(function(n){return /^xl\/worksheets\/[^/]+\.xml$/.test(n);}).sort()[0];
+      if(!any)throw new Error('no-sheet');path=any;
+    }
+    var strs=[];
+    if(ss)[].forEach.call(ss.getElementsByTagName('si'),function(si){
+      strs.push([].filter.call(si.getElementsByTagName('t'),function(t){return !t.parentNode||t.parentNode.nodeName.indexOf('rPh')<0;}).map(function(t){return t.textContent;}).join(''));
+    });
+    return get(path).then(function(sd){
+      var rows=[];
+      [].forEach.call(sd.getElementsByTagName('row'),function(row){
+        var rr=[];
+        [].forEach.call(row.getElementsByTagName('c'),function(c){
+          var t=c.getAttribute('t'),v=c.getElementsByTagName('v')[0],val='';
+          if(t==='inlineStr')val=[].map.call(c.getElementsByTagName('t'),function(x){return x.textContent;}).join('');
+          else if(v){
+            val=v.textContent;
+            if(t==='s')val=strs[+val]||'';
+            else if(t!=='str'&&t!=='e'&&t!=='b'&&val!==''&&isFinite(val))val=Number(val);
+          }
+          rr[colIdx(c.getAttribute('r'))]=val;
+        });
+        var rn=+row.getAttribute('r')||rows.length+1;
+        while(rows.length<rn-1)rows.push([]);
+        rows[rn-1]=rr;
+      });
+      return rows.map(function(r){var o=[],i;for(i=0;i<r.length;i++)o.push(r[i]===undefined?'':r[i]);return o;});
+    });
+  });
+}
+function csvRows(text){
+  text=String(text).replace(/^﻿/,'');
+  var first=text.split(/\r?\n/)[0]||'';
+  var sep=[',',';','\t'].map(function(s){return [s,first.split(s).length];}).sort(function(a,b){return b[1]-a[1];})[0][0];
+  var rows=[],row=[],cur='',q=false,i,ch;
+  for(i=0;i<text.length;i++){
+    ch=text.charAt(i);
+    if(q){if(ch==='"'){if(text.charAt(i+1)==='"'){cur+='"';i++;}else q=false;}else cur+=ch;}
+    else if(ch==='"')q=true;
+    else if(ch===sep){row.push(cur);cur='';}
+    else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&text.charAt(i+1)==='\n')i++;row.push(cur);rows.push(row);row=[];cur='';}
+    else cur+=ch;
+  }
+  if(cur!==''||row.length){row.push(cur);rows.push(row);}
+  return rows;
+}
+function nDig(s){return String(s).replace(/[٠-٩]/g,function(c){return c.charCodeAt(0)-0x660;}).replace(/[۰-۹]/g,function(c){return c.charCodeAt(0)-0x6F0;}).replace(/٫/g,'.').replace(/٬/g,',');}
+function impNum(v){
+  if(typeof v==='number')return v;
+  var s=nDig(v).trim();if(!s)return 0;
+  var neg=/^\(.*\)$/.test(s)||/^-/.test(s)||/-$/.test(s);
+  s=s.replace(/[^\d.,]/g,'');
+  if(!s)return 0;
+  var lc=s.lastIndexOf(','),ld=s.lastIndexOf('.');
+  if(lc>=0&&ld>=0){if(lc>ld)s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/,/g,'');}
+  else if(lc>=0){s=/,\d{1,2}$/.test(s)&&s.split(',').length===2?s.replace(',','.'):s.replace(/,/g,'');}
+  else if(s.split('.').length>2){var pi=s.lastIndexOf('.');s=s.slice(0,pi).replace(/\./g,'')+s.slice(pi);}
+  var n=parseFloat(s);
+  return isFinite(n)?(neg?-n:n):0;
+}
+function pad2(x){x=String(x);return x.length<2?'0'+x:x;}
+function impDate(v){
+  var m,s,y,mo,d;
+  if(v===''||v==null)return '';
+  if(typeof v==='number'){if(v>20000&&v<80000)return new Date(Math.round((v-25569)*86400000)).toISOString().slice(0,10);return '';}
+  s=nDig(v).trim();
+  if((m=/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/.exec(s))){y=m[1];mo=+m[2];d=+m[3];}
+  else if((m=/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/.exec(s))){y=m[3].length===2?'20'+m[3]:m[3];mo=+m[2];d=+m[1];}
+  else return '';
+  if(mo<1||mo>12||d<1||d>31)return '';
+  return y+'-'+pad2(mo)+'-'+pad2(d);
+}
+var IMP_HDR={
+  date:/تاريخ|date/i,
+  dr:/مدين|d[ée]bit|\bdr\b/i,
+  cr:/دائن|cr[ée]dit|\bcr\b/i,
+  amt:/مبلغ|amount|montant/i,
+  text:/بيان|وصف|شرح|description|libell|d[ée]signation|d[ée]tail|operation|op[ée]ration|reference|r[ée]f|مرجع|ملاحظ/i
+};
+var IMP_SKIP=/^\s*(total|totaux|solde final|solde|المجموع|الإجمالي|الاجمالي|الرصيد النهائي|الرصيد الختامي|رصيد ختامي|الرصيد)\s*:?\s*$/i;
+function impParse(rows){
+  var map=null,start=0,i,k,j;
+  for(i=0;i<Math.min(rows.length,15);i++){
+    var m={},hit=0;
+    for(j=0;j<rows[i].length;j++){
+      var c=String(rows[i][j]||'');if(!c)continue;
+      for(k in IMP_HDR){if(m[k]===undefined&&IMP_HDR[k].test(c)){m[k]=j;hit++;break;}}
+    }
+    if(hit>=2&&(m.dr!==undefined||m.cr!==undefined||m.amt!==undefined)){map=m;start=i+1;break;}
+  }
+  var guessed=false;
+  if(!map){map={date:0,text:1,dr:2,cr:3};guessed=true;}
+  var out=[],skipped=0,noDate=0,lastDate='';
+  for(i=start;i<rows.length;i++){
+    var r=rows[i];if(!r||!r.some(function(x){return String(x).trim()!=='';}))continue;
+    var dr=0,cr=0;
+    if(map.dr!==undefined||map.cr!==undefined){dr=Math.abs(impNum(r[map.dr]));cr=Math.abs(impNum(r[map.cr]));if(impNum(r[map.dr])<0&&!cr){cr=dr;dr=0;}if(impNum(r[map.cr])<0&&!dr){dr=cr;cr=0;}}
+    else if(map.amt!==undefined){var a=impNum(r[map.amt]);if(a>=0)dr=a;else cr=-a;}
+    var text=String(map.text!==undefined?(r[map.text]||''):'').trim();
+    if(!dr&&!cr){if(text)skipped++;continue;}
+    if(IMP_SKIP.test(text)){skipped++;continue;}
+    var dt=impDate(r[map.date]);
+    if(!dt){dt=lastDate;noDate++;}else lastDate=dt;
+    out.push({date:dt,text:text,dr:Math.round(dr*100)/100,cr:Math.round(cr*100)/100});
+  }
+  var td=todayStr();
+  out.forEach(function(x){if(!x.date)x.date=td;});
+  return {rows:out,skipped:skipped,noDate:noDate,guessed:guessed};
+}
+var IMP=null;
+function impMap(r){
+  if(IMP.kind==='su')return IMP.mode==='file'?{dr:r.cr,cr:r.dr}:{dr:r.dr,cr:r.cr};
+  return IMP.mode==='swap'?{dr:r.cr,cr:r.dr}:{dr:r.dr,cr:r.cr};
+}
+function impModes(kind){
+  return kind==='su'
+    ?[['file','كشف الوكالة (صادر منها): مدين = مستحق لها علينا · دائن = مسدَّد منا'],['ours','كشف من عندنا: مدين = دفعنا لها أو مستحق لنا عندها · دائن = مستحق لها علينا']]
+    :[['ours','مدين = مستحق علينا على العميل · دائن = ما دفعه'],['swap','العكس: مدين = ما دفعه · دائن = مستحق عليه']];
+}
+function openImport(kind,id){
+  IMP={kind:kind,id:id||'',rows:null,fname:'',mode:kind==='su'?'file':'ours',newName:'',err:''};
+  impRender();
+}
+function impRender(){
+  var kind=IMP.kind,list=kind==='su'?S.suppliers:S.customers;
+  var party=IMP.id?(kind==='su'?IDX.su.get(IMP.id):IDX.cu.get(IMP.id)):null;
+  var opts='<option value="">+ '+(kind==='su'?'وكالة جديدة':'عميل جديد')+'</option>'+list.slice().sort(function(a,b){return a.name.localeCompare(b.name,'ar');}).map(function(x){return '<option value="'+esc(x.id)+'"'+(x.id===IMP.id?' selected':'')+'>'+esc(x.name)+'</option>';}).join('');
+  var modes=impModes(kind).map(function(x){return '<option value="'+x[0]+'"'+(IMP.mode===x[0]?' selected':'')+'>'+esc(x[1])+'</option>';}).join('');
+  var prev='';
+  if(IMP.rows){
+    var P=IMP.parsed,sd=0,sc=0;
+    IMP.rows.forEach(function(r){var q=impMap(r);sd+=q.dr;sc+=q.cr;});
+    var net=kind==='su'?sc-sd:sd-sc;
+    var eff=kind==='su'?balText(net):(net>0.005?'عليه '+mt(net):(net<-0.005?'له '+mt(-net):'متوازن'));
+    prev='<div class="note" style="margin:10px 0">'+IMP.rows.length+' حركة جاهزة للاستيراد'+(P.skipped?' · تم تجاهل '+P.skipped+' سطراً (إجماليات/أسطر فارغة)':'')+(P.noDate?' · '+P.noDate+' حركة بلا تاريخ أخذت تاريخ ما قبلها':'')+(P.guessed?' · لم أجد عناوين أعمدة فاعتمدتُ الترتيب: التاريخ، البيان، مدين، دائن':'')+'</div>'
+      +'<div class="tw"><table class="tbl"><thead><tr><th>التاريخ</th><th>البيان</th><th>مدين (عندنا)</th><th>دائن (عندنا)</th></tr></thead><tbody>'
+      +IMP.rows.slice(0,8).map(function(r){var q=impMap(r);return '<tr><td data-l="التاريخ">'+esc(fdate(r.date))+'</td><td data-l="البيان">'+esc(r.text||'—')+'</td><td data-l="مدين">'+(q.dr?m(q.dr):'—')+'</td><td data-l="دائن">'+(q.cr?m(q.cr):'—')+'</td></tr>';}).join('')
+      +'</tbody></table></div>'+(IMP.rows.length>8?'<p style="color:var(--muted)">… و '+(IMP.rows.length-8)+' حركة أخرى</p>':'')
+      +'<dl class="kvs">'+kv('مجموع المدين',m(sd))+kv('مجموع الدائن',m(sc))+kv('الأثر على الرصيد',esc(eff),true)+'</dl>'
+      +'<p style="color:var(--muted);font-size:13px">يُضاف هذا إلى الرصيد الحالي، ويمكنك التراجع عنه بحذف الدفعة لاحقاً.</p>';
+  }
+  openModal('<div class="sheet"><div class="sheet-h"><h2>استيراد حساب من Excel</h2><button class="x" data-act="close" aria-label="إغلاق">×</button></div><div class="sheet-b">'
+    +'<p style="color:var(--muted);margin-bottom:10px">ارفع ملف Excel (xlsx) أو CSV يحوي أعمدة: التاريخ، البيان، مدين، دائن (أو عموداً واحداً للمبلغ). تُضاف الحركات إلى حساب '+(kind==='su'?'الوكالة':'العميل')+'.</p>'
+    +'<label class="fld"><span>'+(kind==='su'?'الوكالة':'العميل')+'</span><select id="imp_party">'+opts+'</select></label>'
+    +(party?'':'<label class="fld"><span>الاسم الجديد</span><input id="imp_new" value="'+esc(IMP.newName)+'" placeholder="اسم '+(kind==='su'?'الوكالة':'العميل')+'"></label>')
+    +'<label class="fld"><span>معنى عمودَي المدين والدائن</span><select id="imp_mode">'+modes+'</select></label>'
+    +'<label class="fld"><span>الملف</span><input id="imp_file" type="file" accept=".xlsx,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>'
+    +(IMP.err?'<p class="neg">'+esc(IMP.err)+'</p>':'')+prev
+    +'</div><div class="sheet-f"><button class="btn" data-act="imp-tpl">تنزيل نموذج</button><span class="sp"></span>'+(IMP.rows&&IMP.rows.length?'<button class="btn pri" data-act="imp-go">استيراد '+IMP.rows.length+' حركة</button>':'')+'<button class="btn" data-act="close">إغلاق</button></div></div>',true);
+}
+function impReadFile(file){
+  IMP.err='';IMP.rows=null;IMP.fname=file.name;
+  var nm=file.name.toLowerCase();
+  var p;
+  if(/\.xlsx$/.test(nm))p=file.arrayBuffer().then(xlsxRows);
+  else if(/\.(csv|txt)$/.test(nm))p=file.arrayBuffer().then(function(b){
+    var t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(b);}catch(e){try{t=new TextDecoder('windows-1256').decode(b);}catch(e2){t=new TextDecoder().decode(b);}}
+    return csvRows(t);
+  });
+  else p=Promise.reject(new Error('fmt'));
+  return p.then(function(rows){
+    IMP.parsed=impParse(rows);IMP.rows=IMP.parsed.rows;
+    if(!IMP.rows.length)IMP.err='لم أجد حركات بمبالغ في الملف. تأكد من وجود أعمدة المدين والدائن أو المبلغ.';
+  },function(e){
+    IMP.err=(e&&e.message==='fmt')?'صيغة غير مدعومة. احفظ الملف بصيغة xlsx أو CSV.':(e&&e.message==='no-ds'?'متصفحك لا يدعم قراءة xlsx. احفظ الملف بصيغة CSV وارفعه.':'تعذّرت قراءة الملف. تأكد أنه xlsx أو CSV سليم.');
+  }).then(function(){impRender();});
+}
+function impCommit(){
+  if(!IMP||!IMP.rows||!IMP.rows.length)return;
+  var kind=IMP.kind,pid=IMP.id,nm=(IMP.newName||'').trim();
+  if(!pid&&!nm){IMP.err='اختر الحساب أو اكتب اسماً جديداً.';impRender();return;}
+  var batch=nid(),now=Date.now(),by=S.uid,rows=IMP.rows.slice(),mode=IMP.mode,fname=IMP.fname;
+  var pp=Promise.resolve(pid);
+  if(!pid){
+    pid=nid();
+    pp=(kind==='su'?setDoc('suppliers',pid,{name:nm,type:'agency',dir:'out',phone:'',note:'',createdAt:now}):setDoc('customers',pid,{name:nm,phone:'',passport:'',passportExp:'',note:'',by:by,createdAt:now})).then(function(){return pid;});
+  }
+  closeModal();toast('جارٍ الاستيراد…');
+  pp.then(function(id){
+    var jobs=rows.map(function(r,i){
+      var q=impMap(r),d={kind:'imp',batch:batch,batchAt:now,file:fname,date:r.date,text:r.text,dr:q.dr,cr:q.cr,createdAt:now+i,by:by};
+      if(kind==='su')d.supplierId=id;else d.customerId=id;
+      return col('ledger').doc(nid()).set(d);
+    });
+    return Promise.all(jobs).then(function(){
+      logAudit('create','ledger',batch,null,{text:'استيراد '+rows.length+' حركة من '+fname});
+      toast('تم استيراد '+rows.length+' حركة');
+      setTimeout(function(){if(kind==='su')openSupplier(id);else openCustomer(id);},400);
+    });
+  }).catch(function(e){toast(errMsg(e),'bad');});
+}
+function openLedgerBatches(kind,id){
+  var rows=S.ledger.filter(function(l){return (kind==='su'?l.supplierId:l.customerId)===id;});
+  var b={};rows.forEach(function(l){var x=b[l.batch]||(b[l.batch]={id:l.batch,at:l.batchAt,file:l.file,n:0,dr:0,cr:0});x.n++;x.dr+=num(l.dr);x.cr+=num(l.cr);});
+  var arr=Object.keys(b).map(function(k){return b[k];}).sort(function(x,y){return num(y.at)-num(x.at);});
+  var body=arr.length?'<div class="rows">'+arr.map(function(x){var d='';try{d=new Date(x.at).toLocaleDateString('ar-u-nu-latn',{day:'numeric',month:'short',year:'numeric'});}catch(e){}
+    return '<div class="row" style="cursor:default"><span class="r1"><b>'+esc(x.file||'ملف')+'</b><small>'+esc(d)+' · '+x.n+' حركة · مدين '+m(x.dr)+' · دائن '+m(x.cr)+'</small></span><span class="r2"><button class="btn sm danger wr" data-act="imp-del" data-id="'+esc(x.id)+'" data-v="'+kind+':'+esc(id)+'">حذف الدفعة</button></span></div>';}).join('')+'</div>':'<p style="color:var(--muted)">لا توجد حركات مستوردة.</p>';
+  showDetail('الحركات المستوردة',body,'<button class="btn" data-act="'+(kind==='su'?'su':'cu')+'" data-id="'+esc(id)+'">رجوع</button>');
+}
+
 /* ---------- quotes (devis) ---------- */
 var QT_ST={open:['مفتوح','info'],accepted:['حُوِّل إلى حجز','good'],expired:['منتهي','warn']};
 function qtState(q){if(q.status==='accepted')return 'accepted';return (q.valid&&q.valid<todayStr())?'expired':'open';}
@@ -2046,7 +2296,7 @@ function quoteText(q,lang){
   return lang==='fr'?fr:(lang==='ab'?ar+'\n\n'+fr:ar);
 }
 function viewCustomers(){
-  return head('العملاء','<button class="btn pri wr" data-act="new-cu">+ عميل جديد</button>')
+  return head('العملاء','<button class="btn pri wr" data-act="new-cu">+ عميل جديد</button>'+(isAdmin()?'<button class="btn wr" data-act="imp-cu" data-id="">استيراد حساب من Excel</button>':''))
     +'<div class="toolbar"><input type="search" id="q" data-search="cu" placeholder="ابحث بالاسم أو الهاتف أو رقم الجواز…" value="'+esc(S.f.cu.q)+'" aria-label="بحث"></div><div id="list">'+listCustomers()+'</div>';
 }
 function openCustomerForm(id){
@@ -2093,6 +2343,7 @@ function openCustomer(id){
   var c=IDX.cu.get(id);if(!c)return;
   var ent=[];
   S.bookings.forEach(function(b){if(b.customerId===id&&live(b))ent.push({date:b.date,t:num(b.createdAt),text:'حجز #'+b.no+' — '+(b.title||TYPES[b.type]),debit:num(b.price),credit:0});});
+  S.ledger.forEach(function(l){if(l.customerId===id)ent.push({date:l.date,t:num(l.createdAt),text:l.text||'حركة مستوردة',debit:num(l.dr),credit:num(l.cr)});});
   S.txns.forEach(function(t){if(t.kind==='in'&&t.customerId===id)ent.push({date:t.date,t:num(t.createdAt),text:'سند قبض #'+t.no,debit:0,credit:num(t.amount)});});
   ent.sort(function(a,b){return (a.date||'').localeCompare(b.date||'')||a.t-b.t;});
   var bal=custBal(id);
@@ -2101,7 +2352,7 @@ function openCustomer(id){
     +(c.note?kv('ملاحظات',esc(c.note),true):'')+'</dl>'+custFileBlock(id)+'<h4>كشف الحساب</h4>'+(ent.length?statement(ent):'<p style="color:var(--muted)">لا توجد حركات بعد.</p>');
   var text=(S.settings.agency||'')+'\nكشف حساب: '+c.name+'\nالإجمالي: '+mt(CBILL[id]||0)+'\nالمدفوع: '+mt(CPAID[id]||0)+'\nالرصيد المتبقي: '+mt(Math.max(0,bal));
   showDetail(esc(c.name),body,
-    '<button class="btn pri wr" data-act="rc-cu" data-id="'+id+'">سند قبض</button><button class="btn wr" data-act="bk-cu" data-id="'+id+'">حجز جديد</button><button class="btn wr" data-act="edit-cu" data-id="'+id+'">تعديل</button>'
+    '<button class="btn pri wr" data-act="rc-cu" data-id="'+id+'">سند قبض</button><button class="btn wr" data-act="bk-cu" data-id="'+id+'">حجز جديد</button>'+(isAdmin()?'<button class="btn wr" data-act="imp-cu" data-id="'+id+'">استيراد من Excel</button>'+(S.ledger.some(function(l){return l.customerId===id;})?'<button class="btn" data-act="imp-list" data-id="'+id+'" data-v="cu">الحركات المستوردة</button>':''):'')+'<button class="btn wr" data-act="edit-cu" data-id="'+id+'">تعديل</button>'
     +'<a class="btn" target="_blank" rel="noopener" href="'+waLink(text)+'">واتساب</a>');
 }
 function deleteCustomer(id){
@@ -2175,7 +2426,7 @@ function viewSuppliers(){
     return '<tr data-act="su" data-id="'+s.id+'"><td class="main" data-l="الحساب">'+esc(s.name)+'</td><td data-l="النوع">'+esc(SUP_TYPES[s.type]||'')+(s.type==='agency'?'<small>'+esc(SUP_DIR_S[s.dir||'out'])+'</small>':'')+'</td><td data-l="الهاتف">'+(s.phone?'<bdi class="n">'+esc(s.phone)+'</bdi>':'—')+'</td>'
       +'<td data-l="دائن">'+(cr?m(cr):'—')+'</td><td data-l="مدين">'+(dr?m(dr):'—')+'</td><td data-l="الرصيد">'+acctPill(b)+'</td></tr>';
   }).join('');
-  return head('الوكالات والموردون','<button class="btn pri wr" data-act="new-su">+ وكالة / مورد</button>')
+  return head('الوكالات والموردون','<button class="btn pri wr" data-act="new-su">+ وكالة / مورد</button>'+(isAdmin()?'<button class="btn wr" data-act="imp-su" data-id="">استيراد حساب من Excel</button>':''))
     +(a.length?'<div class="tiles"><div class="tile"><span>علينا لهم (دائنة)</span><b>'+m(owe)+'</b></div><div class="tile"><span>لنا عندهم (مدينة)</span><b>'+m(owed)+'</b></div></div>':'')
     +(a.length?'<div class="card flush"><div class="tw"><table class="tbl"><thead><tr><th>الحساب</th><th>النوع</th><th>الهاتف</th><th>دائن</th><th>مدين</th><th>الرصيد</th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="foot"><span>دائن: ما استحقّ لهم (تذاكر قطعناها عندهم وعمولات وتكاليف حجوزات) وما قبضناه منهم</span><span>مدين: ما دفعناه لهم أو خصموه أو استرجعناه منهم، وتذاكر قطعوها عندنا (مطلوبة منهم)</span></div></div>':'<div class="card">'+emptyBox('لا توجد وكالات أو موردون بعد','أضف الوكالات الشريكة وشركات الطيران والفنادق ومنظّمي الحج والعمرة لتتابع حساب كل منهم.')+'</div>');
 }
@@ -2214,17 +2465,17 @@ function agEntries(id){
   var ent=[];
   S.bookings.forEach(function(b){if(b.supplierId===id&&live(b)&&num(b.cost))ent.push({date:b.date,t:num(b.createdAt),text:'حجز #'+b.no+' — '+custName(b.customerId),cr:num(b.cost),dr:0});});
   S.tickets.forEach(function(k){
-    if(k.supplierId!==id)return;
+    if(k.supplierId!==id||tkPending(k))return;
     var who=(k.passenger||'')+(k.ticketNo?' ('+String(k.ticketNo).replace(/-/g,'\u2011')+')':''),ti=tkIn(k);
     if(k.refund){
       var rt='استرجاع تذكرة '+who+(num(k.penalty)?' (بعد خصم '+mt(k.penalty)+')':'');
-      ent.push(ti?{date:k.date,t:num(k.createdAt),text:rt+' — قُطعت عندنا',cr:tkNet(k),dr:0}:{date:k.date,t:num(k.createdAt),text:rt,cr:0,dr:tkNet(k)});
+      ent.push(ti?{date:tkDate(k),t:num(k.createdAt),text:rt+' — قُطعت عندنا',cr:tkNet(k),dr:0}:{date:tkDate(k),t:num(k.createdAt),text:rt,cr:0,dr:tkNet(k)});
     }else if(ti){
-      ent.push({date:k.date,t:num(k.createdAt),text:'تذكرة قطعتها عندنا '+who+' — السعر',cr:0,dr:num(k.fare)});
-      if(num(k.commission))ent.push({date:k.date,t:num(k.createdAt)+1,text:'عمولتنا على تذكرة '+(k.passenger||''),cr:0,dr:num(k.commission)});
+      ent.push({date:tkDate(k),t:num(k.createdAt),text:'تذكرة قطعتها عندنا '+who+' — السعر',cr:0,dr:num(k.fare)});
+      if(num(k.commission))ent.push({date:tkDate(k),t:num(k.createdAt)+1,text:'عمولتنا على تذكرة '+(k.passenger||''),cr:0,dr:num(k.commission)});
     }else{
-      ent.push({date:k.date,t:num(k.createdAt),text:'تذكرة '+who+' — السعر',cr:num(k.fare),dr:0});
-      if(num(k.commission))ent.push({date:k.date,t:num(k.createdAt)+1,text:'عمولة تذكرة '+(k.passenger||''),cr:num(k.commission),dr:0});
+      ent.push({date:tkDate(k),t:num(k.createdAt),text:'تذكرة '+who+' — السعر',cr:num(k.fare),dr:0});
+      if(num(k.commission))ent.push({date:tkDate(k),t:num(k.createdAt)+1,text:'عمولة تذكرة '+(k.passenger||''),cr:num(k.commission),dr:0});
     }
   });
   S.txns.forEach(function(t){
@@ -2233,6 +2484,7 @@ function agEntries(id){
     if(t.kind==='out')ent.push({date:t.date,t:num(t.createdAt),text:(t.method==='discount'?'خصم':'دفعة')+' #'+t.no+' — '+(METHODS[t.method]||'')+(tk?' — تذكرة '+(tk.passenger||''):''),cr:0,dr:num(t.amount)});
     else if(t.kind==='in')ent.push({date:t.date,t:num(t.createdAt),text:(t.method==='discount'?'خصم ممنوح للوكالة':'مقبوض منها')+' #'+t.no+(t.method==='discount'?'':' — '+(METHODS[t.method]||''))+(tk?' — تذكرة '+(tk.passenger||''):''),cr:num(t.amount),dr:0});
   });
+  S.ledger.forEach(function(l){if(l.supplierId===id)ent.push({date:l.date,t:num(l.createdAt),text:l.text||'حركة مستوردة',cr:num(l.cr),dr:num(l.dr)});});
   ent.sort(function(a,b){return (a.date||'').localeCompare(b.date||'')||a.t-b.t;});
   return ent;
 }
@@ -2245,18 +2497,99 @@ function openSupplier(id){
   var body='<dl class="kvs">'+kv('النوع',esc(SUP_TYPES[s.type]||'')+(isAg?' — '+esc(SUP_DIR_S[s.dir||'out']):''))+kv('الهاتف',s.phone?'<bdi class="n">'+esc(s.phone)+'</bdi>':'')
     +(cr||pd||rf?kv('تذاكر وخدمات عندها (علينا)',m(cr))+kv('المدفوع لها والخصومات',m(pd))+(rf?kv('المسترجع من تذاكرنا عندها',m(rf)):''):'')
     +(ic||ip||ir?kv('تذاكر قطعتها عندنا (مطلوبة منها)',m(ic))+kv('المقبوض منها',m(ip))+(ir?kv('المسترجع من تذاكرها',m(ir)):''):'')
-    +kv('الرصيد',acctPill(bal),true)+(s.note?kv('ملاحظات',esc(s.note),true):'')+'</dl>'
+    +kv('الرصيد',acctPill(bal),true)
+    +(PEND[id]&&PEND[id].n?kv('تذاكر قيد الفوترة (غير محتسبة)',PEND[id].n+' تذكرة — '+m(Math.abs(PEND[id].out+PEND[id].inn))+' <a href="#" data-act="go-bsp" data-id="'+esc(id)+'" style="color:var(--brand)">عرضها</a>',true):'')
+    +(s.note?kv('ملاحظات',esc(s.note),true):'')+'</dl>'
     +'<p style="color:var(--muted);margin-bottom:6px">دائنة: علينا مبلغ لها · مدينة: لنا مبلغ عندها</p>'
     +'<h4>كشف الحساب</h4>'+(ent.length?acctStatement(ent):'<p style="color:var(--muted)">لا توجد حركات بعد.</p>');
   showDetail(esc(s.name),body,
     '<button class="btn pri wr" data-act="pay-su" data-id="'+id+'">دفع لها</button><button class="btn wr" data-act="rcv-su" data-id="'+id+'">قبض منها</button><button class="btn wr" data-act="new-tk-su" data-id="'+id+'">تذكرة جديدة</button>'
-    +'<button class="btn" data-act="st-su" data-id="'+id+'">كشف للطباعة</button><button class="btn wr" data-act="edit-su" data-id="'+id+'">تعديل</button>');
+    +'<button class="btn" data-act="st-su" data-id="'+id+'">كشف للطباعة</button>'+(isAdmin()?'<button class="btn wr" data-act="imp-su" data-id="'+id+'">استيراد من Excel</button>'+(S.ledger.some(function(l){return l.supplierId===id;})?'<button class="btn" data-act="imp-list" data-id="'+id+'" data-v="su">الحركات المستوردة</button>':''):'')+'<button class="btn wr" data-act="edit-su" data-id="'+id+'">تعديل</button>');
 }
 
 /* tickets issued through partner agencies (price + commission owed to the agency; refunds reduce it) */
 function tkIn(k){return !!k&&k.dir==='in';}
+function tkPending(k){
+  if(!k)return false;
+  if(k.bsp==='pending')return true;
+  if(k.refund&&k.refundOf){var o=IDX.tk.get(k.refundOf);return !!o&&o.bsp==='pending';}
+  return false;
+}
+function tkDate(k){return k.billedAt||k.date;}
 function tkNet(k){return num(k.fare)+num(k.commission);}
 function tkRem(k){return tkNet(k)-(TREF[k.id]||0)-(TPAID[k.id]||0);}
+/* ---------- tickets awaiting BSP billing ---------- */
+function pendingTickets(){return S.tickets.filter(function(k){return k.bsp==='pending'&&!k.refund;});}
+function viewBsp(){
+  var agIds={};pendingTickets().forEach(function(k){agIds[k.supplierId]=1;});
+  var opts='<option value="all">كل الوكالات</option>'+Object.keys(agIds).map(function(id){var s=IDX.su.get(id);return {id:id,n:s?s.name:'—'};}).sort(function(a,b){return a.n.localeCompare(b.n,'ar');}).map(function(x){return '<option value="'+esc(x.id)+'"'+(S.f.bs.ag===x.id?' selected':'')+'>'+esc(x.n)+'</option>';}).join('');
+  return head('تذاكر قيد الفوترة (BSP)','<button class="btn pri wr" data-act="new-tk">+ تذكرة جديدة</button>')
+    +'<p style="color:var(--muted);margin:-4px 0 12px">تذاكر أُصدرت ولم تُفوتَر بعد في BSP، وما زالت تُعدَّل وتُعاد كل يوم. <b>لا تدخل حساب الوكالة</b> حتى تضغط «تأكيد الفوترة».</p>'
+    +'<div class="toolbar"><input type="search" id="q" data-search="bs" placeholder="ابحث باسم الراكب أو رقم التذكرة أو الوجهة…" value="'+esc(S.f.bs.q)+'" aria-label="بحث"><select data-sel="bs-ag" aria-label="الوكالة">'+opts+'</select></div><div id="list">'+listBsp()+'</div>';
+}
+function listBsp(){
+  var f=S.f.bs,q=f.q.trim().toLowerCase(),adm=isAdmin();
+  var a=pendingTickets().filter(function(k){
+    if(f.ag!=='all'&&k.supplierId!==f.ag)return false;
+    return !q||[k.passenger,k.pnr,k.ticketNo,k.airline,k.route].join(' ').toLowerCase().indexOf(q)>=0;
+  });
+  if(!a.length)return emptyBox(pendingTickets().length?'لا نتائج مطابقة':'لا توجد تذاكر قيد الفوترة','عند تسجيل تذكرة جديدة عند وكالة نقطع عندها تظهر هنا حتى تُفوتَر.');
+  var g={};a.forEach(function(k){(g[k.supplierId]||(g[k.supplierId]=[])).push(k);});
+  return Object.keys(g).sort(function(x,y){var sx=IDX.su.get(x),sy=IDX.su.get(y);return (sx?sx.name:'').localeCompare(sy?sy.name:'','ar');}).map(function(id){
+    var su=IDX.su.get(id),list=g[id].sort(function(x,y){return (y.date||'').localeCompare(x.date||'');});
+    var tot=list.reduce(function(s,k){return s+tkNet(k);},0);
+    var rows=list.map(function(k){
+      var rc=Array.isArray(k.reissues)?k.reissues.length:0;
+      return '<tr data-act="tk" data-id="'+k.id+'"><td class="main" data-l="الراكب">'+esc(k.passenger)+(rc?' '+pill('أُعيد إصدارها ×'+rc,'warn'):'')+'<small>'+esc(fdate(k.date))+(k.pnr?' · '+esc(k.pnr):'')+'</small></td>'
+        +'<td data-l="رقم التذكرة">'+(k.ticketNo?'<bdi class="n">'+esc(k.ticketNo)+'</bdi>':'—')+'</td><td data-l="الوجهة">'+esc(k.route||'—')+'<small>'+esc(k.airline||'')+'</small></td>'
+        +'<td data-l="السعر">'+m(k.fare)+'</td>'+(adm?'<td data-l="العمولة">'+m(k.commission)+'</td><td data-l="الإجمالي">'+m(tkNet(k))+'</td>':'')
+        +'<td data-l=""><div class="acts"><button class="btn sm wr" data-act="tk-reissue" data-id="'+k.id+'">إعادة إصدار</button>'+(adm?'<button class="btn sm pri wr" data-act="bsp-ok" data-id="'+k.id+'">تأكيد الفوترة</button>':'')+'</div></td></tr>';
+    }).join('');
+    return '<section class="card flush" style="margin-bottom:14px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 18px 4px"><h3 style="margin:0">'+esc(su?su.name:'وكالة محذوفة')+'</h3><span class="pill info">'+list.length+' تذكرة</span>'+(adm?'<b>'+m(tot)+'</b>':'')+'<span class="sp"></span>'+(adm?'<button class="btn sm pri wr" data-act="bsp-ok-ag" data-id="'+esc(id)+'">تأكيد فوترة الكل</button>':'')+'</div>'
+      +'<div class="tw"><table class="tbl"><thead><tr><th>الراكب</th><th>رقم التذكرة</th><th>الوجهة</th><th>السعر</th>'+(adm?'<th>العمولة</th><th>الإجمالي</th>':'')+'<th></th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
+  }).join('');
+}
+function openBspConfirm(ids){
+  ids=ids.filter(function(i){var k=IDX.tk.get(i);return k&&k.bsp==='pending';});
+  if(!ids.length){toast('لا توجد تذاكر قيد الفوترة','bad');return;}
+  var tot=ids.reduce(function(s,i){return s+tkNet(IDX.tk.get(i));},0);
+  openForm({
+    title:'تأكيد فوترة '+ids.length+' تذكرة',submit:'تأكيد وإدخالها في الحساب',done:'دخلت التذاكر حساب الوكالة',
+    values:{billedAt:todayStr()},
+    fields:[{k:'billedAt',label:'تاريخ الفوترة في BSP',type:'date',req:true,full:true,hint:'ستدخل '+ids.length+' تذكرة (إجمالي '+mt(tot)+') حساب الوكالة بهذا التاريخ، وتختفي من هذه الصفحة.'}],
+    onSubmit:function(v){
+      return Promise.all(ids.map(function(i){var k=IDX.tk.get(i);var d=Object.assign({},stripId(k),{bsp:'billed',billedAt:v.billedAt});return setDoc('tickets',i,d);})).then(function(){return ids;});
+    },
+    after:function(){}
+  });
+}
+function openReissueForm(id){
+  var k=IDX.tk.get(id);if(!k)return;
+  var fx=k.fx,cur=S.settings.currency||'';
+  openForm({
+    title:'إعادة إصدار — '+k.passenger,submit:'حفظ',done:'تم تسجيل إعادة الإصدار',
+    values:{ticketNo:k.ticketNo||'',fare:fx?fx.fare:k.fare,commission:fx?fx.commission:k.commission,date:todayStr(),note:''},
+    fields:[
+      {k:'ticketNo',label:'رقم التذكرة الجديد',ph:'157-1234567890',full:true},
+      {k:'fare',label:'السعر الجديد'+(fx?' ('+fx.cur+')':' ('+cur+')'),type:'money',req:true,positive:true},
+      {k:'commission',label:'العمولة'+(fx?' ('+fx.cur+')':'')+(isAdmin()?'':' (للمدير)'),type:'money'},
+      {k:'date',label:'تاريخ إعادة الإصدار',type:'date',req:true},
+      {k:'note',label:'سبب إعادة الإصدار',full:true,ph:'مثال: تغيير موعد'}
+    ],
+    onSubmit:function(v){
+      var d=Object.assign({},stripId(k));
+      var h=(Array.isArray(k.reissues)?k.reissues.slice():[]);
+      h.push({date:v.date,oldNo:k.ticketNo||'',oldFare:fx?fx.fare:num(k.fare),oldComm:fx?fx.commission:num(k.commission),no:v.ticketNo||'',fare:num(v.fare),comm:isAdmin()?num(v.commission):(fx?fx.commission:num(k.commission)),note:v.note||'',by:S.uid});
+      d.reissues=h.slice(-60);
+      d.ticketNo=v.ticketNo||k.ticketNo||'';
+      var cm=isAdmin()?num(v.commission):(fx?fx.commission:num(k.commission));
+      if(fx){d.fx=Object.assign({},fx,{fare:num(v.fare),commission:cm});d.fare=Math.round(num(v.fare)*fx.rate*100)/100;d.commission=Math.round(cm*fx.rate*100)/100;}
+      else{d.fare=num(v.fare);d.commission=cm;}
+      return setDoc('tickets',id,d).then(function(){return id;});
+    },
+    after:function(){}
+  });
+}
 function listTickets(){
   var f=S.f.tk,q=f.q.trim().toLowerCase(),adm=isAdmin();
   var a=S.tickets.filter(function(k){
@@ -2270,7 +2603,7 @@ function listTickets(){
     var sg=k.refund?-1:1,paid=TPAID[k.id]||0,rem=tkRem(k),su=IDX.su.get(k.supplierId);
     tf+=sg*num(k.fare);tc+=sg*num(k.commission);
     if(!k.refund){tp+=paid;if(tkIn(k))trIn+=Math.max(0,rem);else tr+=Math.max(0,rem);}
-    var tag=(k.refund?' '+pill('استرجاع','warn'):(RFD[k.id]?' '+pill('مستردّة','warn'):''))+(tkIn(k)?' '+pill('قُطعت عندنا','info'):'');
+    var tag=(tkPending(k)?' '+pill('قيد الفوترة','warn'):'')+(k.refund?' '+pill('استرجاع','warn'):(RFD[k.id]?' '+pill('مستردّة','warn'):''))+(tkIn(k)?' '+pill('قُطعت عندنا','info'):'');
     var sgM=function(v){return k.refund?'<span class="neg">'+m(-num(v))+'</span>':m(v);};
     var remC=k.refund?'—':(rem<=0.005?pill('مسدّد','good'):'<span class="neg">'+m(rem)+'</span>');
     return '<tr data-act="tk" data-id="'+k.id+'"><td class="main" data-l="الراكب">'+esc(k.passenger)+tag+'<small>'+esc(fdate(k.date))+'</small></td>'
@@ -2301,6 +2634,7 @@ function openTicketForm(id,agencyId,pre){
   var agOpts=[['','اختر الوكالة…'],['__new','+ وكالة جديدة']].concat(S.suppliers.slice().sort(function(a,b){return a.name.localeCompare(b.name,'ar');}).map(function(s){return [s.id,s.name];}));
   var vals=old?Object.assign({},old,{refund:old.refund?'1':''}):Object.assign({date:todayStr(),supplierId:agencyId||''},pre,{refund:pre.refund?'1':''});
   if(!vals.dir)vals.dir=((IDX.su.get(vals.supplierId)||{}).dir==='in')?'in':'out';
+  vals.bsp=old?(old.bsp||'billed'):(vals.dir==='in'?'billed':'pending');
   if(old&&old.fx&&!old.refund){vals.fxCur=old.fx.cur;vals.fxRate=old.fx.rate;vals.fare=old.fx.fare;vals.commission=old.fx.commission;}
   if((old&&old.refund)||(!old&&pre.refund)){
     var src=old||pre;
@@ -2320,6 +2654,7 @@ function openTicketForm(id,agencyId,pre){
     {k:'supplierId',label:'الوكالة',type:'select',options:agOpts,req:true,full:true},
     {k:'newAgency',label:'اسم الوكالة الجديدة',req:true,full:true,showIf:{k:'supplierId',v:'__new'}},
     {k:'dir',label:'اتجاه التذكرة',type:'select',options:TK_DIR,full:true,hint:'«قُطعت عند الوكالة»: نحن ندفع لها. «قطعتها الوكالة عندنا»: هي تدفع لنا (السعر + عمولتنا).'},
+    {k:'bsp',label:'حالة الفوترة في BSP',type:'select',options:[['pending','قيد الفوترة — لم تُفوتَر بعد (لا تدخل حساب الوكالة)'],['billed','مفوترة — تدخل حساب الوكالة']],full:true,showIf:{k:'refund',v:''},hint:'التذاكر التي ما زالت تُعاد وتُعدَّل تبقى «قيد الفوترة» وتظهر في صفحة خاصة، وعند تأكيد فوترتها تدخل حساب الوكالة.'},
     {k:'fxCur',label:'عملة التذكرة',type:'select',options:[['','بعملة الحساب ('+(S.settings.currency||'')+')'],['EUR','يورو (EUR)'],['USD','دولار (USD)'],['MAD','درهم مغربي (MAD)'],['SAR','ريال سعودي (SAR)'],['AED','درهم إماراتي (AED)'],['XOF','فرنك غرب إفريقيا (XOF)'],['DZD','دينار جزائري (DZD)']],showIf:{k:'refund',v:''},hint:'اختر عملة أجنبية إن كانت الوكالة تحاسبك بها؛ تُحوَّل المبالغ إلى عملة الحساب بسعر الصرف.'},
     {k:'fxRate',label:'سعر الصرف (كم '+(S.settings.currency||'وحدة')+' لكل 1 من العملة الأجنبية)',type:'money',positive:true,showIf:{k:'fxCur',in:['EUR','USD','MAD','SAR','AED','XOF','DZD']}},
     {k:'fare',label:'سعر التذكرة',type:'money',req:true,positive:true,showIf:{k:'refund',v:''},hint:'بالعملة المختارة أعلاه.'}
@@ -2330,6 +2665,7 @@ function openTicketForm(id,agencyId,pre){
     fields.push({k:'penalty',label:'الخصم من السعر (حسب شروط التذكرة)',type:'money',ph:'0',showIf:{k:'refund',v:'1'}});
     fields.push({k:'refundAmt',label:'المبلغ المسترد (يُخصم من حساب الوكالة)',type:'money',ro:true,full:true,showIf:{k:'refund',v:'1'},hint:'= السعر الأصلي − الخصم. العمولة لا تُسترد.'});
   }
+  if(!adm)fields=fields.filter(function(f){return f.k!=='bsp';});
   fields.push({k:'note',label:'ملاحظات',type:'textarea',full:true});
   openForm({
     title:old?(old.refund?'تعديل استرجاع تذكرة':'تعديل التذكرة'):(pre.refund?'استرجاع تذكرة':'تذكرة جديدة'),
@@ -2337,6 +2673,7 @@ function openTicketForm(id,agencyId,pre){
     fields:fields,values:vals,
     onChange:function(api,k){
       if(k==='supplierId'&&!api.dirty.dir){var ag0=IDX.su.get(api.get('supplierId'));if(ag0&&ag0.dir==='in')api.set('dir','in');else if(ag0&&ag0.dir!=='both')api.set('dir','out');}
+      if((k==='supplierId'||k==='dir')&&api.has('bsp')&&!api.dirty.bsp)api.set('bsp',api.get('dir')==='in'?'billed':'pending');
       if(k===null||k==='refund'||k==='origFare'||k==='penalty'){
         if(!api.has('origFare'))return;
         var o=num(api.get('origFare')),pe=num(api.get('penalty'));
@@ -2352,8 +2689,8 @@ function openTicketForm(id,agencyId,pre){
       }
       return p.then(function(sid){
         var d=Object.assign({},old?stripId(old):{by:S.uid,createdAt:Date.now()},v,{supplierId:sid});
-        delete d.newAgency;delete d.refundAmt;delete d.fxCur;delete d.fxRate;d.dir=v.dir==='in'?'in':'out';
-        d.refund=isRef;
+        delete d.newAgency;delete d.refundAmt;delete d.fxCur;delete d.fxRate;var bspV=v.bsp||(old?(old.bsp||'billed'):(v.dir==='in'?'billed':'pending'));d.dir=v.dir==='in'?'in':'out';
+        d.refund=isRef;if(isRef){delete d.bsp;delete d.billedAt;}
         if(!old&&pre.refundOf)d.refundOf=pre.refundOf;
         if(isRef){
           var of=num(v.origFare),pe=num(v.penalty);
@@ -2366,6 +2703,8 @@ function openTicketForm(id,agencyId,pre){
           }
         }else{
           delete d.origFare;delete d.penalty;
+          d.bsp=bspV;
+          if(bspV==='billed'){if(old&&old.billedAt)d.billedAt=old.billedAt;else if(old&&!old.bsp)delete d.billedAt;else d.billedAt=todayStr();}else delete d.billedAt;
           if(v.fxCur){
             var rt=num(v.fxRate);if(!(rt>0))throw userErr('أدخل سعر الصرف.');
             d.fx={cur:v.fxCur,rate:rt,fare:num(v.fare),commission:num(v.commission)};
@@ -2400,15 +2739,19 @@ function openTicket(id){
     +kv('رقم الحجز (PNR)',k.pnr?'<bdi class="n">'+esc(k.pnr)+'</bdi>':'')+kv('رقم التذكرة',k.ticketNo?'<bdi class="n">'+esc(k.ticketNo)+'</bdi>':'')
     +kv('شركة الخطوط',esc(k.airline))+kv('الوجهة',esc(k.route))+kv('التاريخ',esc(fdate(k.date)))+kv('تاريخ السفر',esc(fdate(k.travelDate)))
     +kv('الوكالة',esc(su?su.name:'محذوفة'),true)
+    +(k.refund?'':kv('حالة الفوترة',tkPending(k)?pill('قيد الفوترة في BSP — غير محتسبة في الحساب','warn'):pill('مفوترة'+(k.billedAt?' بتاريخ '+fdate(k.billedAt):''),'good'),true))
     +(k.fx?kv('بالعملة الأجنبية',esc(NF.format(num(k.fx.fare))+' '+k.fx.cur+(num(k.fx.commission)?' + عمولة '+NF.format(num(k.fx.commission)):'')+' × '+k.fx.rate),true):'')
     +(orig?kv('التذكرة الأصلية','<a href="#" data-act="tk" data-id="'+orig.id+'" style="color:var(--brand)">'+esc(orig.passenger+(orig.ticketNo?' — '+orig.ticketNo:''))+'</a>',true):'')
     +kv(k.refund?'المبلغ المسترد (يُخصم من حساب الوكالة)':'سعر التذكرة',k.refund?'<span class="neg">'+m(-num(k.fare))+'</span>':m(k.fare))
     +admRows
     +kv('سجّلها',esc(empName(k.by)))+(k.note?kv('ملاحظات',esc(k.note),true):'')+'</dl>'
+    +(Array.isArray(k.reissues)&&k.reissues.length?'<h4>سجل إعادة الإصدار ('+k.reissues.length+')</h4><div class="rows">'+k.reissues.slice().reverse().map(function(h){return '<div class="row" style="cursor:default"><span class="r1"><b>'+esc(fdate(h.date))+'</b><small>'+esc((h.oldNo||'—')+' ← '+(h.no||'—'))+(h.note?' · '+esc(h.note):'')+'</small></span><span class="r2">'+m(h.oldFare)+' ← '+m(h.fare)+'</span></div>';}).join('')+'</div>':'')
 ;
   var canEd=adm||(k.by&&k.by===S.uid);
   showDetail(esc(k.passenger),body,
-    (adm?'<button class="btn pri wr" data-act="'+(ti?'rcv-su':'pay-su')+'" data-id="'+esc(k.supplierId)+'">'+(ti?'قبض من الوكالة':'دفع للوكالة')+'</button><button class="btn" data-act="su" data-id="'+esc(k.supplierId)+'">حساب الوكالة</button>':'')
+    (adm&&k.bsp==='pending'&&!k.refund?'<button class="btn pri wr" data-act="bsp-ok" data-id="'+id+'">تأكيد الفوترة</button>':'')
+    +(k.bsp==='pending'&&!k.refund?'<button class="btn wr" data-act="tk-reissue" data-id="'+id+'">إعادة إصدار</button>':'')
+    +(adm?'<button class="btn pri wr" data-act="'+(ti?'rcv-su':'pay-su')+'" data-id="'+esc(k.supplierId)+'">'+(ti?'قبض من الوكالة':'دفع للوكالة')+'</button><button class="btn" data-act="su" data-id="'+esc(k.supplierId)+'">حساب الوكالة</button>':'')
     +(adm&&!k.refund&&!RFD[id]?'<button class="btn wr" data-act="refund-tk" data-id="'+id+'">استرجاع التذكرة</button>':'')
     +(canEd?'<button class="btn wr" data-act="edit-tk" data-id="'+id+'">تعديل</button>':'')
     +(adm?'<span class="sp"></span><button class="btn danger wr" data-act="del-tk" data-id="'+id+'">حذف</button>':''));
@@ -2809,7 +3152,7 @@ function agPeriod(id,from,to){
 }
 function agStatementText(su,from,to){
   var r=agPeriod(su.id,from,to),per=(from||to)?'\nالفترة: '+(from?fdate(from):'البداية')+' — '+(to?fdate(to):'اليوم'):'';
-  return (S.settings.agency||'')+'\nكشف حساب: '+su.name+per+'\nالتاريخ: '+fdate(todayStr())+'\nالرصيد: '+balText(r.close);
+  return (S.settings.agency||'')+'\nكشف حساب: '+su.name+per+'\nالتاريخ: '+fdate(todayStr())+'\nالرصيد: '+balText(r.close)+(PEND[su.id]&&PEND[su.id].n?'\nتذاكر قيد الفوترة (غير محتسبة): '+PEND[su.id].n+' بقيمة '+mt(Math.abs(PEND[su.id].out+PEND[su.id].inn)):'');
 }
 function agStatementHtml(su,from,to){
   DL='ar';
@@ -2823,7 +3166,7 @@ function agStatementHtml(su,from,to){
     +'<table class="st"><thead><tr><th '+th+'>التاريخ</th><th '+th+'>البيان</th><th '+th+'>مدين</th><th '+th+'>دائن</th><th '+th+'>الرصيد</th></tr></thead><tbody>'+(rows||'<tr><td '+td+' colspan="5">لا توجد حركات.</td></tr>')+'</tbody></table>'
     +'<div class="doc-amt"><span>'+(per?'الرصيد في نهاية الفترة':'الرصيد النهائي')+'</span><b>'+dm(Math.abs(bal))+'</b></div>'
     +'<div class="doc-rows"><div><span>الحالة</span><b>'+esc(balText(bal))+'</b></div></div>'
-    +'<div class="doc-note">دائنة: المبلغ مستحق للوكالة على «'+esc(S.settings.agency||'')+'». مدينة: المبلغ مستحق لنا على الوكالة.</div>'+footBlock();
+    +'<div class="doc-note">دائنة: المبلغ مستحق للوكالة على «'+esc(S.settings.agency||'')+'». مدينة: المبلغ مستحق لنا على الوكالة.'+(PEND[su.id]&&PEND[su.id].n?'\nتذاكر قيد الفوترة في BSP (غير محتسبة في هذا الرصيد): '+PEND[su.id].n+' تذكرة بقيمة '+mt(Math.abs(PEND[su.id].out+PEND[su.id].inn)):'')+'</div>'+footBlock();
 }
 
 
@@ -2972,7 +3315,7 @@ function pilgrimsOfBooking(b){
 
 
 /* ---------- audit log ---------- */
-var COLL_LBL={customers:'عميل',bookings:'حجز',txns:'سند',tickets:'تذكرة وكالة',suppliers:'مورد',programs:'برنامج',pilgrims:'ملف مسافر',recurring:'مصروف دوري',closings:'إقفال صندوق',quotes:'عرض سعر',backup:'نسخة احتياطية'};
+var COLL_LBL={customers:'عميل',bookings:'حجز',txns:'سند',tickets:'تذكرة وكالة',suppliers:'مورد',programs:'برنامج',pilgrims:'ملف مسافر',recurring:'مصروف دوري',closings:'إقفال صندوق',quotes:'عرض سعر',ledger:'حركة مستوردة',backup:'نسخة احتياطية'};
 var FIELD_LBL={price:'السعر',cost:'التكلفة',amount:'المبلغ',name:'الاسم',phone:'الهاتف',status:'الحالة',date:'التاريخ',travelDate:'تاريخ السفر',passport:'رقم الجواز',passportExp:'انتهاء الجواز',method:'طريقة الدفع',note:'ملاحظات',pax:'عدد المسافرين',title:'الوصف',customerId:'العميل',supplierId:'المورد',programId:'البرنامج',bookingId:'الحجز',fare:'سعر التذكرة',commission:'العمولة',passenger:'الراكب',pnr:'رقم الحجز',ticketNo:'رقم التذكرة',airline:'الخطوط',route:'الوجهة',visaStatus:'التأشيرة',visaNo:'رقم التأشيرة',type:'النوع',seats:'المقاعد',dep:'المغادرة',ret:'العودة',category:'التصنيف',penalty:'خصم الاسترجاع',origFare:'السعر الأصلي',state:'حالة الملف',active:'التفعيل',day:'اليوم',room:'الغرفة',group:'المجموعة',lang:'لغة المستندات'};
 var AUD_SKIP={createdAt:1,by:1,id:1,no:1,docs:1,lastMonth:1,startMonth:1};
 function oldDoc(coll,id){var a=S[coll];return Array.isArray(a)?(a.find(function(x){return x.id===id;})||null):null;}
@@ -2982,6 +3325,7 @@ function auditLabel(coll,d){
   if(coll==='txns')return '#'+d.no+' — '+mt(d.amount)+' ('+(d.kind==='in'?'قبض':(d.kind==='xfer'?'تحويل':(d.kind==='adj'?'تسوية':'صرف')))+')';
   if(coll==='tickets')return (d.refund?'استرجاع ':'')+(d.passenger||'')+(d.pnr?' — '+d.pnr:'');
   if(coll==='closings')return 'إقفال '+(d.date||'');
+  if(coll==='ledger')return 'حركة مستوردة '+(d.text||'');
   return d.name||'';
 }
 function shortVal(v){var s=String(v==null?'':v);return s.length>40?s.slice(0,40)+'…':s;}
@@ -3131,7 +3475,7 @@ function openClosingsList(){
 }
 
 /* ---------- backup / restore ---------- */
-var BK_COLLS=['customers','suppliers','programs','bookings','txns','tickets','pilgrims','recurring','closings','quotes'];
+var BK_COLLS=['customers','suppliers','programs','bookings','txns','tickets','pilgrims','recurring','closings','quotes','ledger'];
 function backupData(){
   var data={};BK_COLLS.forEach(function(c){data[c]=(S[c]||[]).map(function(d){if(c!=='pilgrims'||!d.files)return d;var o=Object.assign({},d);delete o.files;return o;});});
   return {app:'rehlati',v:1,at:new Date().toISOString(),agency:S.settings.agency||'',settings:S.settings,data:data};
@@ -3780,6 +4124,8 @@ function alerts(){
   if(pw.length>5)a.push({lv:2,text:'و '+(pw.length-5)+' جوازات أخرى تحتاج تجديداً',act:'go-pg',id:'all'});
   if(adm){
     var bal=boxBalances();
+    var oldP=pendingTickets().filter(function(k){return (k.date||'')<addDays(t,-10);}).length;
+    if(oldP)a.push({lv:2,text:oldP+' تذكرة مضى على إصدارها أكثر من 10 أيام ولم تُفوتَر بعد',act:'go',id:'bsp'});
     var lateN=S.bookings.filter(function(b){return live(b)&&instPlan(b).some(function(x){return x.state==='late';});}).length;
     if(lateN)a.push({lv:3,text:lateN+' حجز فيه أقساط متأخرة',act:'go-rm',id:'inst'});
     ACCTS.forEach(function(k){if(bal[k]<-0.005)a.push({lv:3,text:'رصيد «'+METHODS[k]+'» في الصندوق سالب ('+mt(bal[k])+')',act:'go',id:'cash'});});
@@ -3844,8 +4190,8 @@ function exportCsv(kind){
     S.bookings.slice().sort(function(a,b){return num(a.no)-num(b.no);}).forEach(function(b){var p=PAID[b.id]||0;rows.push([num(b.no),b.date||'',custName(b.customerId),TYPES[b.type]||'',b.title||'',b.travelDate||'',num(b.pax)||1,num(b.price),p,live(b)?num(b.price)-p:0,num(b.cost),num(b.price)-num(b.cost),(STATUS[b.status]||STATUS.pending)[0],empName(b.by)]);});
   }else if(kind==='tickets'){
     name='تذاكر الوكالات.csv';
-    rows=[['التاريخ','العملية','الراكب','رقم الحجز','رقم التذكرة','الخطوط','الوجهة','تاريخ السفر','الوكالة','السعر','العمولة','الإجمالي']];
-    S.tickets.slice().sort(function(a,b){return (a.date||'').localeCompare(b.date||'');}).forEach(function(k){var su=IDX.su.get(k.supplierId),sg=k.refund?-1:1,p=TPAID[k.id]||0;rows.push([k.date||'',k.refund?'استرجاع':'إصدار',tkIn(k)?'قُطعت عندنا':'قُطعت عند الوكالة',k.passenger||'',k.pnr||'',k.ticketNo||'',k.airline||'',k.route||'',k.travelDate||'',su?su.name:'',sg*num(k.fare),sg*num(k.commission),sg*tkNet(k)]);});
+    rows=[['التاريخ','العملية','الراكب','رقم الحجز','رقم التذكرة','الخطوط','الوجهة','تاريخ السفر','الوكالة','السعر','العمولة','الإجمالي','حالة الفوترة']];
+    S.tickets.slice().sort(function(a,b){return (a.date||'').localeCompare(b.date||'');}).forEach(function(k){var su=IDX.su.get(k.supplierId),sg=k.refund?-1:1,p=TPAID[k.id]||0;rows.push([k.date||'',k.refund?'استرجاع':'إصدار',tkIn(k)?'قُطعت عندنا':'قُطعت عند الوكالة',k.passenger||'',k.pnr||'',k.ticketNo||'',k.airline||'',k.route||'',k.travelDate||'',su?su.name:'',sg*num(k.fare),sg*num(k.commission),sg*tkNet(k),tkPending(k)?'قيد الفوترة':'مفوترة']);});
   }else if(kind==='pilgrims'){
     name='ملفات المسافرين.csv';
     rows=[['الاسم','الاسم اللاتيني','الجنس','الهاتف','رقم الجواز','انتهاء الجواز','البرنامج','تاريخ السفر','التأشيرة','رقم التأشيرة','الغرفة','المجموعة','الوثائق المكتملة','الوثائق الناقصة','الحالة']];
@@ -3955,8 +4301,8 @@ function viewSettings(){
 }
 
 /* ---------- shell, nav, rendering ---------- */
-var VIEWS={quotes:viewQuotes,reminders:viewReminders,pilgrims:viewPilgrims,audit:viewAudit,home:viewHome,bookings:viewBookings,tickets:viewTickets,customers:viewCustomers,cash:viewCash,programs:viewPrograms,suppliers:viewSuppliers,reports:viewReports,settings:viewSettings};
-var LISTS={quotes:listQuotes,reminders:listReminders,pilgrims:listPilgrims,audit:listAudit,tickets:listTickets,bookings:listBookings,customers:listCustomers,cash:listTxns};
+var VIEWS={bsp:viewBsp,quotes:viewQuotes,reminders:viewReminders,pilgrims:viewPilgrims,audit:viewAudit,home:viewHome,bookings:viewBookings,tickets:viewTickets,customers:viewCustomers,cash:viewCash,programs:viewPrograms,suppliers:viewSuppliers,reports:viewReports,settings:viewSettings};
+var LISTS={bsp:listBsp,quotes:listQuotes,reminders:listReminders,pilgrims:listPilgrims,audit:listAudit,tickets:listTickets,bookings:listBookings,customers:listCustomers,cash:listTxns};
 function navItems(){return NAV.filter(function(n){return n[3]==='all'||isAdmin();});}
 function navLabel(n){return (n[0]==='cash'&&!isAdmin())?'المقبوضات':n[1];}
 function navBtn(n){return '<button class="nv" data-act="go" data-id="'+n[0]+'">'+n[2]+'<span>'+esc(navLabel(n))+'</span></button>';}
@@ -4087,6 +4433,24 @@ var ACT={
     setDoc('quotes',id,Object.assign({},stripId(q),{status:'accepted'})).catch(function(){});
     openBookingForm(null,pre);
   },
+  'imp-su':function(id){closeModal();openImport('su',id);},
+  'imp-cu':function(id){closeModal();openImport('cu',id);},
+  'imp-list':function(id,v){openLedgerBatches(v,id);},
+  'imp-go':function(){impCommit();},
+  'imp-tpl':function(){
+    if(!S.dl){toast('تنزيل الملفات غير متاح هنا','bad');return;}
+    S.dl.save({filename:'نموذج-استيراد-حساب.csv',data:'\uFEFFالتاريخ,البيان,مدين,دائن\n2026-01-05,رصيد سابق,10000,\n2026-01-20,دفعة,,4000\n'}).catch(function(){});
+  },
+  'imp-del':function(id,v){
+    var pr=String(v||'').split(':'),rows=S.ledger.filter(function(l){return l.batch===id;});
+    confirmBox('حذف هذه الدفعة ('+rows.length+' حركة) من الحساب؟','حذف',function(){
+      return Promise.all(rows.map(function(l){return col('ledger').doc(l.id).delete();})).then(function(){logAudit('delete','ledger',id,null,null);toast('حُذفت الدفعة');});
+    });
+  },
+  'bsp-ok':function(id){closeModal();openBspConfirm([id]);},
+  'bsp-ok-ag':function(id){openBspConfirm(pendingTickets().filter(function(k){return k.supplierId===id;}).map(function(k){return k.id;}));},
+  'tk-reissue':function(id){closeModal();openReissueForm(id);},
+  'go-bsp':function(id){S.f.bs.ag=id||'all';go('bsp');},
   'go-rm':function(id){S.f.rm.kind=id||'all';S.f.rm.st='todo';go('reminders');},
   'go-pg':function(id){S.f.pg.pr=(id&&id!=='all')?id:'all';S.f.pg.st='docs';go('pilgrims');},
   'new-rec':function(){openRecurringForm(null);},
@@ -4176,6 +4540,7 @@ document.addEventListener('change',function(e){
   if(k==='bk-type')S.f.bk.type=t.value;
   else if(k==='tk-ag')S.f.tk.ag=t.value;
   else if(k==='tk-dir')S.f.tk.dir=t.value;
+  else if(k==='bs-ag')S.f.bs.ag=t.value;
   else if(k==='cb-period')S.f.cb.period=t.value;
   else if(k==='rp-period')S.f.rp.period=t.value;
   else if(k==='rp-from')S.f.rp.from=t.value;
@@ -4194,6 +4559,13 @@ function formEvt(e){
   applyShowIf();
   if(CUR.onChange)CUR.onChange(CUR.api,k);
 }
+$('#modal').addEventListener('change',function(e){
+  var t=e.target;if(!IMP||!t||!t.id||t.id.indexOf('imp_')!==0)return;
+  if(t.id==='imp_file'){if(t.files&&t.files[0])impReadFile(t.files[0]);}
+  else if(t.id==='imp_party'){IMP.id=t.value;impRender();}
+  else if(t.id==='imp_mode'){IMP.mode=t.value;impRender();}
+});
+$('#modal').addEventListener('input',function(e){if(IMP&&e.target&&e.target.id==='imp_new')IMP.newName=e.target.value;});
 $('#modal').addEventListener('input',formEvt);
 $('#modal').addEventListener('change',formEvt);
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!$('#modal').hidden&&$('#modal').dataset.dismiss)closeModal();});
@@ -4224,7 +4596,7 @@ function start(){
       S.db.doc('settings/main').onSnapshot(function(snap){
         S.hasSettings=snap.exists;S.settings=snap.exists?snap.data():{};S.settingsLoaded=true;S.rev++;refresh();
       },function(){S.settingsLoaded=true;refresh();});
-      sub('customers','customers');sub('suppliers','suppliers');sub('programs','programs');sub('bookings','bookings');sub('txns','txns');sub('tickets','tickets');sub('pilgrims','pilgrims');sub('reminders','reminders');sub('quotes','quotes');
+      sub('customers','customers');sub('suppliers','suppliers');sub('programs','programs');sub('bookings','bookings');sub('txns','txns');sub('tickets','tickets');sub('pilgrims','pilgrims');sub('reminders','reminders');sub('quotes','quotes');sub('ledger','ledger');
       if(S.admin){
         sub('recurring','recurring');sub('closings','closings');
         S.db.collection('audit').orderBy('at','desc').limit(300).onSnapshot(function(snap){S.audit=snap.docs.map(function(d){var o=Object.assign({},d.data());o.id=d.id;return o;});S.ready.audit=true;S.rev++;refresh();},function(){S.ready.audit=true;});
