@@ -4303,7 +4303,7 @@ function pushOff(){
   }).then(function(){toast('أُوقفت الإشعارات');pushStatus();},function(e){toast('تعذّر الإيقاف','bad');});
 }
 function srvBackupCard(){
-  return '<section class="card" style="margin-bottom:14px"><h3>نسخ الخادم التلقائية</h3><p style="color:var(--muted);margin-bottom:10px">يحفظ الخادم نسخة كاملة من بياناتك تلقائياً كل ليلة (آخر 12 نسخة)، دون أي تدخل منك. يمكنك حفظ نسخة فورية أو تنزيل أي نسخة كملف واستعادته من «استعادة نسخة».</p><div class="acts"><button class="btn" data-act="srv-bk">عرض نسخ الخادم</button></div></section>';
+  return '<section class="card" style="margin-bottom:14px"><h3>نسخ الخادم التلقائية</h3><p style="color:var(--muted);margin-bottom:10px">يحفظ الخادم نسخة كاملة من بياناتك تلقائياً كل يوم عند نهاية اليوم الساعة 00:00 (آخر 12 نسخة)، دون أي تدخل منك. يمكنك حفظ نسخة فورية أو تنزيل أي نسخة كملف واستعادته من «استعادة نسخة».</p><div class="acts"><button class="btn" data-act="srv-bk">عرض نسخ الخادم</button></div></section>';
 }
 function openServerBackups(){
   if(!window.RH||!window.RH.rpc){toast('غير متاح','bad');return;}

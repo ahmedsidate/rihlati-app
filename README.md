@@ -30,7 +30,7 @@
 
 ## الإصدار 1.3
 - كشف حساب الوكالة لفترة + حد الدين، أقساط الحجوزات مع تذكير واتساب، عروض الأسعار (devis) وتحويلها إلى حجز، عملة التذاكر الأجنبية مع سعر الصرف، ملف العميل الشامل، رمز QR على المستندات (مكتبة Kazuhiko Arase، MIT)، قوالب واتساب، أهداف شهرية، وضع داكن، نشاط الموظفين لأي يوم.
-- Supabase: العمود `rh_staff.perms` (قيود الموظف: noDelete, lockDays)، جدول `rh_backups` ونسخة ليلية عبر pg_cron (`rh_snapshot`) ودوال `rh_backup_now/list/get` للمدير.
+- Supabase: العمود `rh_staff.perms` (قيود الموظف: noDelete, lockDays)، جدول `rh_backups` ونسخة يومية الساعة 00:00 عبر pg_cron (`rh_snapshot`) ودوال `rh_backup_now/list/get` للمدير.
 
 ## الإصدار 1.4
 - صفحة «قيد الفوترة (BSP)»: حقل `bsp` في التذكرة (`pending` / `billed`) و`billedAt` و`reissues`. التذاكر المعلّقة لا تدخل رصيد الوكالة ولا الملخصات.

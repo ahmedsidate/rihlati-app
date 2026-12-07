@@ -9,7 +9,7 @@
     key: 'sb_publishable_sMWwxTFswhtcU3qHCmyikg_-SPz-jsM'
   };
   if (window.RH_CONFIG) { for (var ck in window.RH_CONFIG) CFG[ck] = window.RH_CONFIG[ck]; }
-  var APP_VERSION = '1.9 (ديسمبر 2026)';
+  var APP_VERSION = '2.0 (ديسمبر 2026)';
   var POLL_MS = 10000, OVERLAP = 100, BATCH_BYTES = 700000;
 
   /* ---------- helpers ---------- */
@@ -561,10 +561,9 @@
     menu.appendChild(el('button', { class: 'rh-btn sm', type: 'button', text: 'تسجيل الخروج', on: { click: function () { toggleMenu(); signOut(); } } }));
   }
   function signOut() {
-    var p = pendingCount();
-    var msg = p ? 'يوجد ' + p + ' تعديل لم يُرفع بعد وسيُفقد عند الخروج. هل تريد الخروج؟' : 'تسجيل الخروج ومسح بيانات هذا الجهاز؟';
-    if (!confirm(msg)) return;
-    idbClear().then(function () { location.reload(); });
+    /* الخروج لا يمسح شيئاً: البيانات محفوظة محلياً وعلى الخادم، وتُرفع التعديلات المعلّقة قبل الخروج إن أمكن */
+    var done = function () { saveSession(null).then(function () { location.reload(); }); };
+    try { Promise.resolve(sync()).then(done, done); setTimeout(done, 5000); } catch (e) { done(); }
   }
 
   /* ---------- UI: login ---------- */
