@@ -1338,6 +1338,14 @@ function reindex(){
     if(b.supplierId)SCOST[b.supplierId]=(SCOST[b.supplierId]||0)+num(b.cost);
     if(b.programId)PSEATS[b.programId]=(PSEATS[b.programId]||0)+Math.max(1,num(b.pax));
   });
+  /* العميل المؤسسة: كل ما يُدفع يُخصم من حسابه الإجمالي، ويُوزَّع على تذاكره الأقدم فالأحدث */
+  var ledDr={};S.ledger.forEach(function(l){if(l.customerId)ledDr[l.customerId]=(ledDr[l.customerId]||0)+num(l.dr);});
+  S.customers.forEach(function(c){
+    if(c.kind!=='org')return;
+    var bks=S.bookings.filter(function(b){return b.customerId===c.id&&live(b)&&!b.buyerAgencyId;}).sort(function(x,y){return (x.date||'').localeCompare(y.date||'')||num(x.createdAt)-num(y.createdAt);});
+    var left=Math.max(0,(CPAID[c.id]||0)-(ledDr[c.id]||0));
+    bks.forEach(function(b){var take=Math.min(left,Math.max(0,num(b.price)));PAID[b.id]=take;left-=take;});
+  });
 }
 function custBal(id){return (CBILL[id]||0)-(CPAID[id]||0);}
 /* حساب الوكالة برصيد صافٍ واحد: موجب = علينا لها (دائنة)، سالب = لنا عندها (مدينة).
@@ -1792,6 +1800,8 @@ function openReceiptForm(pre){
     onChange:function(api,k){
       if(k===null||k==='customerId'){
         var cid=api.get('customerId');
+        var isOrg=(IDX.cu.get(cid)||{}).kind==='org';
+        if(isOrg){api.setOptions('bookingId',[['','دفعة على حساب المؤسسة (تُخصم من إجمالي تذاكرها)']],'');return;}
         var bks=S.bookings.filter(function(b){return b.customerId===cid&&live(b)&&num(b.price)-(PAID[b.id]||0)>0.005;});
         var o=[['','دفعة على الحساب']].concat(bks.map(function(b){return [b.id,'#'+b.no+' — '+(b.title||TYPES[b.type])+' — متبقي '+mt(num(b.price)-(PAID[b.id]||0))];}));
         api.setOptions('bookingId',o,k===null?keepB:'');
@@ -1803,6 +1813,7 @@ function openReceiptForm(pre){
       }
     },
     onSubmit:function(v){
+      if((IDX.cu.get(v.customerId)||{}).kind==='org')v.bookingId='';
       var b=v.bookingId?IDX.bk.get(v.bookingId):null;
       if(b&&v.amount>num(b.price)-(PAID[b.id]||0)+0.005)throw userErr('المبلغ أكبر من المتبقي على الحجز. اختر «دفعة على الحساب» إن كانت دفعة مقدّمة.');
       var id=nid();
