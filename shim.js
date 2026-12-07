@@ -9,7 +9,7 @@
     key: 'sb_publishable_sMWwxTFswhtcU3qHCmyikg_-SPz-jsM'
   };
   if (window.RH_CONFIG) { for (var ck in window.RH_CONFIG) CFG[ck] = window.RH_CONFIG[ck]; }
-  var APP_VERSION = '2.0 (ديسمبر 2026)';
+  var APP_VERSION = '2.1 (ديسمبر 2026)';
   var POLL_MS = 10000, OVERLAP = 100, BATCH_BYTES = 700000;
 
   /* ---------- helpers ---------- */
@@ -558,7 +558,38 @@
     menu.appendChild(el('a', { class: 'rh-btn sm', href: 'guide.html', target: '_blank', rel: 'noopener', text: 'دليل الاستخدام' }));
     menu.appendChild(el('button', { class: 'rh-btn sm', type: 'button', text: 'مزامنة الآن', on: { click: function () { sync(); } } }));
     if (profile && profile.role === 'admin') menu.appendChild(el('button', { class: 'rh-btn sm', type: 'button', text: 'إدارة الموظفين', on: { click: function () { toggleMenu(); openStaff(); } } }));
+    menu.appendChild(el('button', { class: 'rh-btn sm', type: 'button', text: 'تعيين / تغيير الرقم السري', on: { click: function () { toggleMenu(); openPassword(); } } }));
     menu.appendChild(el('button', { class: 'rh-btn sm', type: 'button', text: 'تسجيل الخروج', on: { click: function () { toggleMenu(); signOut(); } } }));
+  }
+  function openPassword() {
+    injectCss();
+    var box = el('div', { class: 'rh-box' }), ov = el('div', { class: 'rh-ov', style: 'z-index:210' }, [box]);
+    document.body.appendChild(ov);
+    function close() { ov.remove(); }
+    function draw(msg, cls) {
+      while (box.firstChild) box.removeChild(box.firstChild);
+      box.appendChild(el('h1', { text: 'الرقم السري' }));
+      box.appendChild(el('p', { text: 'اختر رقماً سرياً (6 خانات على الأقل) لتدخل به مع بريدك دون انتظار رمز.' }));
+      var a = el('input', { type: 'password', dir: 'ltr', autocomplete: 'new-password', id: 'rh-np1' }), b = el('input', { type: 'password', dir: 'ltr', autocomplete: 'new-password', id: 'rh-np2' });
+      box.appendChild(el('label', { for: 'rh-np1', text: 'الرقم السري الجديد' })); box.appendChild(a);
+      box.appendChild(el('label', { for: 'rh-np2', text: 'أعد كتابته' })); box.appendChild(b);
+      var ok = el('button', { class: 'rh-btn pri', type: 'button', text: 'حفظ' });
+      ok.addEventListener('click', function () {
+        if (a.value.length < 6) { draw('الرقم السري أقصر من 6 خانات.', 'bad'); return; }
+        if (a.value !== b.value) { draw('الرقمان غير متطابقين.', 'bad'); return; }
+        ok.disabled = true;
+        token().then(function (tk) {
+          return fetch(CFG.url + '/auth/v1/user', { method: 'PUT', headers: { apikey: CFG.key, Authorization: 'Bearer ' + tk, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: a.value }) });
+        }).then(function (r) {
+          if (r.ok) { while (box.firstChild) box.removeChild(box.firstChild); box.appendChild(el('h1', { text: 'الرقم السري' })); box.appendChild(el('div', { class: 'rh-msg good', text: 'تم حفظ الرقم السري. يمكنك الدخول به من الآن.' })); box.appendChild(el('button', { class: 'rh-btn pri', type: 'button', text: 'إغلاق', on: { click: close } })); }
+          else r.json().catch(function () { return {}; }).then(function (j) { draw((j && (j.msg || j.error_description)) || 'تعذّر الحفظ.', 'bad'); });
+        }, function () { draw('لا يوجد اتصال بالإنترنت.', 'bad'); });
+      });
+      box.appendChild(ok);
+      box.appendChild(el('button', { class: 'rh-link', type: 'button', text: 'إغلاق', on: { click: close } }));
+      if (msg) box.appendChild(el('div', { class: 'rh-msg ' + (cls || ''), text: msg }));
+    }
+    draw();
   }
   function signOut() {
     /* الخروج لا يمسح شيئاً: البيانات محفوظة محلياً وعلى الخادم، وتُرفع التعديلات المعلّقة قبل الخروج إن أمكن */
@@ -624,10 +655,25 @@
       while (box.firstChild) box.removeChild(box.firstChild);
       box.appendChild(el('img', { class: 'rh-logo', src: './logo.png', alt: 'رحلتي' }));
       if (stage === 1) {
-        box.appendChild(el('p', { text: 'سجّل الدخول ببريدك الإلكتروني. سيصلك رمز دخول (وأيضاً رابط).' }));
-        var inp = el('input', { type: 'email', dir: 'ltr', inputmode: 'email', autocomplete: 'email', placeholder: 'name@example.com', id: 'rh-email', value: email });
+        box.appendChild(el('p', { text: 'سجّل الدخول ببريدك والرقم السري. وإن لم تعيّن رقماً سرياً بعد (أو نسيته) فاستخدم رمزاً يصلك على بريدك.' }));
+        var inp = el('input', { type: 'email', dir: 'ltr', inputmode: 'email', autocomplete: 'username', placeholder: 'name@example.com', id: 'rh-email', value: email });
         box.appendChild(el('label', { for: 'rh-email', text: 'البريد الإلكتروني' })); box.appendChild(inp);
-        var b = el('button', { class: 'rh-btn pri', type: 'button', text: 'إرسال رمز الدخول' });
+        var pw = el('input', { type: 'password', dir: 'ltr', autocomplete: 'current-password', placeholder: '••••••••', id: 'rh-pass' });
+        box.appendChild(el('label', { for: 'rh-pass', text: 'الرقم السري' })); box.appendChild(pw);
+        var pb = el('button', { class: 'rh-btn pri', type: 'button', text: 'دخول', id: 'rh-passbtn' });
+        pb.addEventListener('click', function () {
+          email = inp.value.trim().toLowerCase();
+          if (!/^\S+@\S+\.\S+$/.test(email)) { draw('أدخل بريداً صحيحاً.', 'bad'); return; }
+          if (!pw.value) { draw('أدخل الرقم السري، أو اضغط «إرسال رمز الدخول إلى بريدي».', 'bad'); return; }
+          pb.disabled = true; pb.textContent = 'جارٍ الدخول…';
+          authReq('/auth/v1/token?grant_type=password', { email: email, password: pw.value }).then(function (r) {
+            if (r.ok && r.body.access_token) finishLogin(sessionFrom(r.body));
+            else draw(r.status === 429 ? 'محاولات كثيرة. انتظر دقيقة ثم أعد المحاولة.' : 'البريد أو الرقم السري غير صحيح.', 'bad');
+          }, function () { draw('لا يوجد اتصال بالإنترنت. أول تسجيل دخول يحتاج اتصالاً.', 'bad'); });
+        });
+        box.appendChild(pb);
+        pw.addEventListener('keydown', function (e) { if (e.key === 'Enter') pb.click(); });
+        var b = el('button', { class: 'rh-btn', type: 'button', text: 'إرسال رمز الدخول إلى بريدي (بدون رقم سري)' });
         b.addEventListener('click', function () {
           email = inp.value.trim().toLowerCase();
           if (!/^\S+@\S+\.\S+$/.test(email)) { draw('أدخل بريداً صحيحاً.', 'bad'); return; }
@@ -638,7 +684,7 @@
           }, function () { draw('لا يوجد اتصال بالإنترنت. أول تسجيل دخول يحتاج اتصالاً.', 'bad'); });
         });
         box.appendChild(b);
-        inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') b.click(); });
+        inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') pw.focus(); });
         setTimeout(function () { inp.focus(); }, 50);
       } else {
         box.appendChild(el('p', { text: 'تم الإرسال إلى ' + email + '. أدخل الرمز الذي في الرسالة، أو الصق رابط الدخول الذي فيها (اضغط عليه مطوّلاً ثم «نسخ الرابط»).' }));
@@ -664,7 +710,9 @@
     draw();
   }
   function finishLogin(s) {
-    saveSession(s).then(function () {
+    var diff = profile && profile.email && s.email && profile.email !== s.email;
+    var pre = diff ? idbClear().then(function () { DOCS.clear(); FILES.clear(); metaCache = {}; profile = null; staffList = []; net.last = 0; }) : Promise.resolve();
+    pre.then(function () { return saveSession(s); }).then(function () {
       net.authLost = false; closeOverlay();
       if (loginResolve) { var f = loginResolve; loginResolve = null; f(); }
       else { sync(); updatePill(); }
