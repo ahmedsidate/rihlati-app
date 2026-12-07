@@ -1238,7 +1238,7 @@ var S={db:null,user:null,dl:null,admin:false,preview:false,readonly:false,uid:nu
   names:{},ready:{},settings:{},hasSettings:false,settingsLoaded:false,
   customers:[],suppliers:[],programs:[],bookings:[],txns:[],tickets:[],pilgrims:[],recurring:[],closings:[],quotes:[],ledger:[],reminders:[],audit:[],
   view:'home',sig:'',setupShown:false,rev:0,
-  f:{rm:{kind:'all',st:'todo',lang:'auto'},pg:{q:'',pr:'all',st:'all'},au:{q:'',coll:'all'},tk:{q:'',ag:'all',due:false,dir:'all'},bk:{q:'',status:'all',type:'all'},cu:{q:''},cb:{kind:'all',period:'month'},rp:{period:'month',from:'',to:'',day:''},bs:{q:'',ag:'all'}}};
+  f:{rm:{kind:'all',st:'todo',lang:'auto'},pg:{q:'',pr:'all',st:'all'},au:{q:'',coll:'all'},tk:{q:'',ag:'all',due:false,dir:'all'},bk:{q:'',status:'all',type:'all'},cu:{q:'',kind:'all'},cb:{kind:'all',period:'month'},rp:{period:'month',from:'',to:'',day:''},bs:{q:'',ag:'all'}}};
 var IDX={cu:new Map(),su:new Map(),pr:new Map(),bk:new Map(),tk:new Map(),pg:new Map()};
 var PAID={},CPAID={},SPAID={},CBILL={},SCOST={},PSEATS={},TPAID={},TREF={},SREF={},RFD={},ICHG={},IREF={},IPAID={},PEND={},LCR={},LDR={};
 function isAdmin(){return S.admin&&!S.preview;}
@@ -1710,7 +1710,7 @@ function openBooking(id){
 function openBookingForm(id,pre){
   var old=id?IDX.bk.get(id):null,adm=isAdmin();
   var v=old?Object.assign({},old):Object.assign({date:todayStr(),pax:1,status:'pending',type:'flight'},pre||{});
-  var custOpts=[['','اختر العميل…'],['__new','+ عميل جديد']].concat(S.customers.slice().sort(function(a,b){return a.name.localeCompare(b.name,'ar');}).map(function(c){return [c.id,c.name+(c.phone?' — '+c.phone:'')];}));
+  var custOpts=[['','اختر العميل…'],['__new','+ عميل جديد']].concat(S.customers.slice().sort(function(a,b){return a.name.localeCompare(b.name,'ar');}).map(function(c){return [c.id,c.name+(c.kind==='org'?' (مؤسسة)':'')+(c.phone?' — '+c.phone:'')];}));
   var progOpts=[['','بدون برنامج']].concat(S.programs.slice().sort(function(a,b){return (a.dep||'').localeCompare(b.dep||'');}).map(function(p){return [p.id,p.name+' ('+fdate(p.dep)+')'];}));
   var supOpts=[['','— لا شيء —']].concat(S.suppliers.filter(function(s){return !(s.type==='agency'&&s.dir==='in');}).map(function(s){return [s.id,s.name+(s.type==='agency'?' (وكالة)':'')];}));
   var buyOpts=[['','— لا شيء —']].concat(S.suppliers.filter(function(s){return s.type==='agency'&&(s.dir==='in'||s.dir==='both');}).map(function(s){return [s.id,s.name];}));
@@ -1719,6 +1719,7 @@ function openBookingForm(id,pre){
     {k:'customerId',label:'العميل',type:'select',options:custOpts,req:true,full:true},
     {k:'newName',label:'اسم العميل الجديد',req:true,showIf:{k:'customerId',v:'__new'}},
     {k:'newPhone',label:'هاتف العميل الجديد',type:'tel',showIf:{k:'customerId',v:'__new'}},
+    {k:'newKind',label:'نوع العميل الجديد',type:'select',options:[['person','فرد'],['org','مؤسسة']],showIf:{k:'customerId',v:'__new'}},
     {k:'type',label:'نوع الخدمة',type:'select',options:Object.keys(TYPES).map(function(k){return [k,TYPES[k]];}),req:true},
     {k:'programId',label:'البرنامج',type:'select',options:progOpts,showIf:{k:'type',in:['umrah','hajj']}},
     {k:'title',label:'الوصف / الوجهة',ph:'مثال: ذهاب وإياب إلى الدار البيضاء',full:true},
@@ -1730,7 +1731,7 @@ function openBookingForm(id,pre){
   ];
   if(adm)fields.push({k:'cost',label:'التكلفة (من المورد)',type:'money',ph:'0'});
   fields.push({k:'supplierId',label:'الوكالة/المورد المقطوعة عنده التذكرة أو الخدمة (يُرحَّل لحسابه بسعر التكلفة)',type:'select',options:supOpts,full:true});
-  if(buyOpts.length>1)fields.push({k:'buyerAgencyId',label:'وكالة تقطع عندنا (يُرحَّل لحسابها بسعر البيع بدل العميل)',type:'select',options:buyOpts,full:true});
+  if(old&&old.buyerAgencyId)fields.push({k:'buyerAgencyId',label:'وكالة مشترية (قديم — يُفضَّل نقلها إلى عميل مؤسسة)',type:'select',options:buyOpts,full:true});
   fields.push({k:'status',label:'الحالة',type:'select',options:statusOpts});
   fields.push({k:'note',label:'ملاحظات',type:'textarea',full:true});
   openForm({
@@ -1749,11 +1750,11 @@ function openBookingForm(id,pre){
       var p=Promise.resolve(vals.customerId);
       if(vals.customerId==='__new'){
         var cid=nid();
-        p=setDoc('customers',cid,{name:vals.newName,phone:vals.newPhone||'',passport:'',passportExp:'',note:'',by:S.uid,createdAt:Date.now()}).then(function(){return cid;});
+        p=setDoc('customers',cid,{name:vals.newName,kind:vals.newKind==='org'?'org':'person',phone:vals.newPhone||'',passport:'',passportExp:'',note:'',by:S.uid,createdAt:Date.now()}).then(function(){return cid;});
       }
       return p.then(function(cid){
         var d=Object.assign({},old?stripId(old):{no:nextNo(S.bookings),by:S.uid,createdAt:Date.now()},vals,{customerId:cid});
-        delete d.newName;delete d.newPhone;
+        delete d.newName;delete d.newPhone;delete d.newKind;
         if(['umrah','hajj'].indexOf(d.type)<0)d.programId='';
         var bid=old?old.id:nid();
         return setDoc('bookings',bid,d).then(function(){return bid;});
@@ -1979,14 +1980,14 @@ function passportWarn(c){
 }
 function listCustomers(){
   var q=S.f.cu.q.trim().toLowerCase();
-  var a=S.customers.filter(function(c){return !q||[c.name,c.phone,c.passport].join(' ').toLowerCase().indexOf(q)>=0;}).sort(function(x,y){return x.name.localeCompare(y.name,'ar');});
+  var a=S.customers.filter(function(c){if(S.f.cu.kind!=='all'&&(c.kind==='org'?'org':'person')!==S.f.cu.kind)return false;return !q||[c.name,c.phone,c.passport].join(' ').toLowerCase().indexOf(q)>=0;}).sort(function(x,y){return x.name.localeCompare(y.name,'ar');});
   if(!a.length)return emptyBox(S.customers.length?'لا نتائج مطابقة':'لا يوجد عملاء بعد',S.customers.length?'':'اضغط «عميل جديد» لإضافة أول عميل.');
   var cnt={};S.bookings.forEach(function(b){cnt[b.customerId]=(cnt[b.customerId]||0)+1;});
   return '<div class="card flush"><div class="tw"><table class="tbl"><thead><tr><th>العميل</th><th>الهاتف</th><th>الحجوزات</th><th>الرصيد</th></tr></thead><tbody>'
     +a.slice(0,400).map(function(c){
       var b=custBal(c.id);
       var bal=b>0.005?'<span class="neg">عليه '+m(b)+'</span>':(b<-0.005?pill('له '+mt(-b),'info'):'—');
-      return '<tr data-act="cu" data-id="'+c.id+'"><td class="main" data-l="العميل">'+esc(c.name)+(passportWarn(c)?'<small>'+passportWarn(c)+'</small>':'')+'</td><td data-l="الهاتف">'+(c.phone?'<bdi class="n">'+esc(c.phone)+'</bdi>':'—')+'</td><td data-l="الحجوزات">'+(cnt[c.id]||0)+'</td><td data-l="الرصيد">'+bal+'</td></tr>';
+      return '<tr data-act="cu" data-id="'+c.id+'"><td class="main" data-l="العميل">'+esc(c.name)+(c.kind==='org'?' '+pill('مؤسسة','info'):'')+(passportWarn(c)?'<small>'+passportWarn(c)+'</small>':'')+'</td><td data-l="الهاتف">'+(c.phone?'<bdi class="n">'+esc(c.phone)+'</bdi>':'—')+'</td><td data-l="الحجوزات">'+(cnt[c.id]||0)+'</td><td data-l="الرصيد">'+bal+'</td></tr>';
     }).join('')+'</tbody></table></div><div class="foot"><span>عدد العملاء: <b>'+a.length+'</b></span></div></div>';
 }
 /* ---------- importing an account from Excel / CSV ---------- */
@@ -2301,17 +2302,18 @@ function quoteText(q,lang){
 }
 function viewCustomers(){
   return head('العملاء','<button class="btn pri wr" data-act="new-cu">+ عميل جديد</button>'+(isAdmin()?'<button class="btn wr" data-act="imp-cu" data-id="">استيراد حساب من Excel</button>':''))
-    +'<div class="toolbar"><input type="search" id="q" data-search="cu" placeholder="ابحث بالاسم أو الهاتف أو رقم الجواز…" value="'+esc(S.f.cu.q)+'" aria-label="بحث"></div><div id="list">'+listCustomers()+'</div>';
+    +'<div class="toolbar"><input type="search" id="q" data-search="cu" placeholder="ابحث بالاسم أو الهاتف أو رقم الجواز…" value="'+esc(S.f.cu.q)+'" aria-label="بحث"><select data-sel="cu-kind" aria-label="نوع العميل">'+opts({all:'كل العملاء',person:'أفراد',org:'مؤسسات'},S.f.cu.kind)+'</select></div><div id="list">'+listCustomers()+'</div>';
 }
 function openCustomerForm(id){
   var old=id?IDX.cu.get(id):null;
   openForm({
-    title:old?'تعديل بيانات العميل':'عميل جديد',values:old||{},
+    title:old?'تعديل بيانات العميل':'عميل جديد',values:old?Object.assign({kind:'person'},old):{kind:'person'},
     fields:[
-      {k:'name',label:'الاسم الكامل',req:true,full:true},
+      {k:'kind',label:'نوع العميل',type:'select',options:[['person','فرد'],['org','مؤسسة / شركة (تُحاسَب بسعر البيع)']],full:true},
+      {k:'name',label:'الاسم الكامل / اسم المؤسسة',req:true,full:true},
       {k:'phone',label:'الهاتف',type:'tel',ph:'مع رمز الدولة'},
-      {k:'passport',label:'رقم جواز السفر'},
-      {k:'passportExp',label:'تاريخ انتهاء الجواز',type:'date',hint:'للتنبيه قبل انتهائه بستة أشهر'},
+      {k:'passport',label:'رقم جواز السفر',showIf:{k:'kind',v:'person'}},
+      {k:'passportExp',label:'تاريخ انتهاء الجواز',type:'date',hint:'للتنبيه قبل انتهائه بستة أشهر',showIf:{k:'kind',v:'person'}},
       {k:'lang',label:'لغة الفواتير والسندات',type:'select',options:[['','الافتراضية (من الإعدادات)'],['ar','العربية'],['fr','الفرنسية'],['ab','عربي + فرنسي']]},
       {k:'note',label:'ملاحظات',type:'textarea',full:true}
     ],
@@ -2441,12 +2443,11 @@ function openSupplierForm(id){
     fields:[
       {k:'name',label:'اسم المورد',req:true,full:true},
       {k:'type',label:'النوع',type:'select',options:Object.keys(SUP_TYPES).map(function(k){return [k,SUP_TYPES[k]];})},
-      {k:'dir',label:'نوع التعامل (للوكالات)',type:'select',options:Object.keys(SUP_DIR).map(function(k){return [k,SUP_DIR[k]];}),full:true,showIf:{k:'type',v:'agency'},hint:'«نقطع عندها»: نحجز تذاكرنا عبرها وندفع لها. «تقطع عندنا»: تحجز هي عبرنا وتدفع لنا. حسابها واحد برصيد صافٍ في الحالتين.'},
       {k:'phone',label:'الهاتف',type:'tel'},
       {k:'limit',label:'حد الدين (اختياري)',type:'money',hint:'ينبّهك التطبيق عندما يتجاوز الرصيد (علينا أو لنا) هذا المبلغ.'},
       {k:'note',label:'ملاحظات',type:'textarea',full:true}
-    ],
-    onSubmit:function(v){var sid=old?old.id:nid();if(v.type!=='agency')v.dir='out';return setDoc('suppliers',sid,Object.assign({},old?stripId(old):{createdAt:Date.now()},v)).then(function(){return sid;});},
+    ].concat((old&&old.dir&&old.dir!=='out')?[{k:'dir',label:'نوع التعامل (قديم — يمكنك إعادته إلى «نقطع عندها»)',type:'select',options:Object.keys(SUP_DIR).map(function(k){return [k,SUP_DIR[k]];}),full:true}]:[]),
+    onSubmit:function(v){var sid=old?old.id:nid();if(v.type!=='agency'||!v.dir)v.dir=(old&&old.dir&&v.type==='agency')?old.dir:'out';return setDoc('suppliers',sid,Object.assign({},old?stripId(old):{createdAt:Date.now()},v)).then(function(){return sid;});},
     onDelete:old?function(){deleteSupplier(old.id);}:null,
     after:function(sid){if(old)openSupplier(sid);}
   });
@@ -2499,7 +2500,7 @@ function openSupplier(id){
   var ent=agEntries(id);
   var cr=SCOST[id]||0,pd=SPAID[id]||0,rf=SREF[id]||0,ic=ICHG[id]||0,ip=IPAID[id]||0,ir=IREF[id]||0,bal=supBal(id);
   var isAg=s.type==='agency';
-  var body='<dl class="kvs">'+kv('النوع',esc(SUP_TYPES[s.type]||'')+(isAg?' — '+esc(SUP_DIR_S[s.dir||'out']):''))+kv('الهاتف',s.phone?'<bdi class="n">'+esc(s.phone)+'</bdi>':'')
+  var body='<dl class="kvs">'+kv('النوع',esc(SUP_TYPES[s.type]||'')+(isAg&&s.dir&&s.dir!=='out'?' — '+esc(SUP_DIR_S[s.dir]):''))+kv('الهاتف',s.phone?'<bdi class="n">'+esc(s.phone)+'</bdi>':'')
     +(cr||pd||rf?kv('تذاكر وخدمات عندها (علينا)',m(cr))+kv('المدفوع لها والخصومات',m(pd))+(rf?kv('المسترجع من تذاكرنا عندها',m(rf)):''):'')
     +(ic||ip||ir?kv('تذاكر قطعتها عندنا (مطلوبة منها)',m(ic))+kv('المقبوض منها',m(ip))+(ir?kv('المسترجع من تذاكرها',m(ir)):''):'')
     +kv('الرصيد',acctPill(bal),true)
@@ -2684,7 +2685,7 @@ function viewTickets(){
     +'<p style="color:var(--muted);margin:-6px 0 14px">تذاكر الوكالات الشريكة في الاتجاهين: ما قُطع عندها (علينا لها) وما قطعته عندنا (لنا عندها). السعر والعمولة يُضافان إلى حساب الوكالة، والتذكرة المسترجعة تُخصم منه.</p>'
     +'<div class="toolbar"><input type="search" id="q" data-search="tk" placeholder="ابحث باسم الراكب أو رقم الحجز أو رقم التذكرة أو الخطوط…" value="'+esc(f.q)+'" aria-label="بحث">'
     +'<select data-sel="tk-ag" aria-label="الوكالة">'+opts(ags,f.ag)+'</select>'
-    +'<select data-sel="tk-dir" aria-label="الاتجاه">'+opts({all:'كل الاتجاهات',out:'قُطعت عند الوكالات',in:'قُطعت عندنا'},f.dir)+'</select>'
+    +(S.tickets.some(function(k){return k.dir==='in';})?'<select data-sel="tk-dir" aria-label="الاتجاه">'+opts({all:'كل الاتجاهات',out:'قُطعت عند الوكالات',in:'قُطعت عندنا (قديم)'},f.dir)+'</select>':'')
 +'</div>'
     +'<div id="list">'+listTickets()+'</div>';
 }
@@ -2700,15 +2701,12 @@ function openTicketBatch(agencyId){
   TKB={n:5};
   var body='<div class="grid2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px">'
     +'<label>الوكالة<select id="tkb_ag"><option value="">اختر…</option>'+ag.map(function(x){return '<option value="'+x.id+'"'+(x.id===agencyId?' selected':'')+'>'+esc(x.name)+'</option>';}).join('')+'</select></label>'
-    +'<label>الاتجاه<select id="tkb_dir">'+TK_DIR.map(function(d){return '<option value="'+d[0]+'">'+esc(d[1])+'</option>';}).join('')+'</select></label>'
     +'<label>التاريخ<input type="date" id="tkb_date" value="'+todayStr()+'"></label>'
     +'<label>شركة الخطوط (للكل)<input id="tkb_air" placeholder="مثال: RAM"></label>'
     +(adm?'<label>الفوترة<select id="tkb_bsp"><option value="">حسب الاتجاه (الافتراضي)</option><option value="pending">قيد الفوترة</option><option value="billed">مفوترة</option></select></label>':'')
     +'</div><div class="tw"><table class="tbl" id="tkb_t"><thead><tr><th>الراكب</th><th>رقم التذكرة</th><th>الوجهة</th><th>السعر</th>'+(adm?'<th>العمولة</th>':'')+'<th></th></tr></thead><tbody>'+[0,1,2,3,4].map(tkbRowHtml).join('')+'</tbody></table></div>'
     +'<p style="color:var(--muted);font-size:13px">اضغط Enter في آخر خانة لإضافة سطر جديد. الأسطر الفارغة تُتجاهل.</p>';
   showDetail('إدخال سريع لعدة تذاكر',body,'<button class="btn" data-act="tkb-add">+ سطر</button><span class="sp"></span><button class="btn pri wr" data-act="tkb-save">حفظ الكل</button>');
-  function setDir(){var x=IDX.su.get($('#tkb_ag').value);if(x&&x.dir==='in')$('#tkb_dir').value='in';else if(x&&x.dir!=='both')$('#tkb_dir').value='out';}
-  $('#tkb_ag').onchange=setDir;setDir();
   var t=$('#tkb_t');
   t.addEventListener('keydown',function(e){
     if(e.key!=='Enter')return;
@@ -2721,7 +2719,7 @@ function openTicketBatch(agencyId){
 }
 function tkbAdd(){var tb=$('#tkb_t tbody');tb.insertAdjacentHTML('beforeend',tkbRowHtml(TKB.n++));}
 function tkbSave(){
-  var sid=$('#tkb_ag').value,dir=$('#tkb_dir').value==='in'?'in':'out',date=$('#tkb_date').value,air=$('#tkb_air').value.trim(),adm=isAdmin();
+  var sid=$('#tkb_ag').value,dir='out',date=$('#tkb_date').value,air=$('#tkb_air').value.trim(),adm=isAdmin();
   if(!sid){toast('اختر الوكالة','bad');return;}
   if(!date){toast('حدد التاريخ','bad');return;}
   var bspSel=adm&&$('#tkb_bsp')?$('#tkb_bsp').value:'';
@@ -2745,7 +2743,7 @@ function openTicketForm(id,agencyId,pre){
   pre=pre||{};
   var agOpts=[['','اختر الوكالة…'],['__new','+ وكالة جديدة']].concat(S.suppliers.slice().sort(function(a,b){return a.name.localeCompare(b.name,'ar');}).map(function(s){return [s.id,s.name];}));
   var vals=old?Object.assign({},old,{refund:old.refund?'1':''}):Object.assign({date:todayStr(),supplierId:agencyId||''},pre,{refund:pre.refund?'1':''});
-  if(!vals.dir)vals.dir=((IDX.su.get(vals.supplierId)||{}).dir==='in')?'in':'out';
+  if(!vals.dir)vals.dir='out';
   vals.bsp=old?(old.bsp||'billed'):(vals.dir==='in'?'billed':'pending');
   if(old&&old.fx&&!old.refund){vals.fxCur=old.fx.cur;vals.fxRate=old.fx.rate;vals.fare=old.fx.fare;vals.commission=old.fx.commission;}
   if((old&&old.refund)||(!old&&pre.refund)){
@@ -2765,7 +2763,6 @@ function openTicketForm(id,agencyId,pre){
     {k:'travelDate',label:'تاريخ السفر',type:'date'},
     {k:'supplierId',label:'الوكالة',type:'select',options:agOpts,req:true,full:true},
     {k:'newAgency',label:'اسم الوكالة الجديدة',req:true,full:true,showIf:{k:'supplierId',v:'__new'}},
-    {k:'dir',label:'اتجاه التذكرة',type:'select',options:TK_DIR,full:true,hint:'«قُطعت عند الوكالة»: نحن ندفع لها. «قطعتها الوكالة عندنا»: هي تدفع لنا (السعر + عمولتنا).'},
     {k:'bsp',label:'حالة الفوترة في BSP',type:'select',options:[['pending','قيد الفوترة — لم تُفوتَر بعد (لا تدخل حساب الوكالة)'],['billed','مفوترة — تدخل حساب الوكالة']],full:true,showIf:{k:'refund',v:''},hint:'التذاكر التي ما زالت تُعاد وتُعدَّل تبقى «قيد الفوترة» وتظهر في صفحة خاصة، وعند تأكيد فوترتها تدخل حساب الوكالة.'},
     {k:'fxCur',label:'عملة التذكرة',type:'select',options:[['','بعملة الحساب ('+(S.settings.currency||'')+')'],['EUR','يورو (EUR)'],['USD','دولار (USD)'],['MAD','درهم مغربي (MAD)'],['SAR','ريال سعودي (SAR)'],['AED','درهم إماراتي (AED)'],['XOF','فرنك غرب إفريقيا (XOF)'],['DZD','دينار جزائري (DZD)']],showIf:{k:'refund',v:''},hint:'اختر عملة أجنبية إن كانت الوكالة تحاسبك بها؛ تُحوَّل المبالغ إلى عملة الحساب بسعر الصرف.'},
     {k:'fxRate',label:'سعر الصرف (كم '+(S.settings.currency||'وحدة')+' لكل 1 من العملة الأجنبية)',type:'money',positive:true,showIf:{k:'fxCur',in:['EUR','USD','MAD','SAR','AED','XOF','DZD']}},
@@ -2777,6 +2774,7 @@ function openTicketForm(id,agencyId,pre){
     fields.push({k:'penalty',label:'الخصم من السعر (حسب شروط التذكرة)',type:'money',ph:'0',showIf:{k:'refund',v:'1'}});
     fields.push({k:'refundAmt',label:'المبلغ المسترد (يُخصم من حساب الوكالة)',type:'money',ro:true,full:true,showIf:{k:'refund',v:'1'},hint:'= السعر الأصلي − الخصم. العمولة لا تُسترد.'});
   }
+  if((old&&old.dir==='in')||pre.dir==='in')fields.splice(fields.length-1,0,{k:'dir',label:'اتجاه التذكرة (قديم)',type:'select',options:TK_DIR,full:true,hint:'«قُطعت عند الوكالة»: نحن ندفع لها. «قطعتها الوكالة عندنا»: هي تدفع لنا (السعر + عمولتنا).'});
   if(!adm)fields=fields.filter(function(f){return f.k!=='bsp';});
   fields.push({k:'note',label:'ملاحظات',type:'textarea',full:true});
   openForm({
@@ -2784,7 +2782,7 @@ function openTicketForm(id,agencyId,pre){
     submit:pre.refund&&!old?'حفظ الاسترجاع':'حفظ',
     fields:fields,values:vals,
     onChange:function(api,k){
-      if(k==='supplierId'&&!api.dirty.dir){var ag0=IDX.su.get(api.get('supplierId'));if(ag0&&ag0.dir==='in')api.set('dir','in');else if(ag0&&ag0.dir!=='both')api.set('dir','out');}
+      if(k==='supplierId'&&api.has('dir')&&!api.dirty.dir){var ag0=IDX.su.get(api.get('supplierId'));if(ag0&&ag0.dir==='in')api.set('dir','in');else if(ag0&&ag0.dir!=='both')api.set('dir','out');}
       if((k==='supplierId'||k==='dir')&&api.has('bsp')&&!api.dirty.bsp)api.set('bsp',api.get('dir')==='in'?'billed':'pending');
       if(k===null||k==='refund'||k==='origFare'||k==='penalty'){
         if(!api.has('origFare'))return;
@@ -4701,6 +4699,7 @@ document.addEventListener('change',function(e){
   if(k==='bk-type')S.f.bk.type=t.value;
   else if(k==='tk-ag')S.f.tk.ag=t.value;
   else if(k==='tk-dir')S.f.tk.dir=t.value;
+  else if(k==='cu-kind')S.f.cu.kind=t.value;
   else if(k==='bs-ag')S.f.bs.ag=t.value;
   else if(k==='cb-period')S.f.cb.period=t.value;
   else if(k==='rp-period')S.f.rp.period=t.value;
