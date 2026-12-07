@@ -9,7 +9,7 @@
     key: 'sb_publishable_sMWwxTFswhtcU3qHCmyikg_-SPz-jsM'
   };
   if (window.RH_CONFIG) { for (var ck in window.RH_CONFIG) CFG[ck] = window.RH_CONFIG[ck]; }
-  var APP_VERSION = '2.1 (ديسمبر 2026)';
+  var APP_VERSION = '2.2 (ديسمبر 2026)';
   var POLL_MS = 10000, OVERLAP = 100, BATCH_BYTES = 700000;
 
   /* ---------- helpers ---------- */
@@ -838,6 +838,23 @@
         a[2].forEach(function (m) { metaCache[m.k] = m.v; });
         session = metaGet('session') || null; profile = metaGet('profile') || null; staffList = metaGet('staff') || [];
         net.last = num(metaGet('last'));
+        /* حماية البيانات عبر التحديثات: التحديث يغيّر الكود فقط ولا يلمس بيانات الجهاز؛ وللاحتياط نحتفظ بنسخة أمان
+           عند تغيّر الإصدار ونسترجع منها تلقائياً لو تبيّن أن عدد السجلات نقص بعد التحديث. */
+        try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+        try {
+          var cnt = function (arr) { return arr.filter(function (r) { return r.coll !== 'audit'; }).length; };
+          var prevVer = metaGet('ver'), safety = metaGet('safety'), nNow = cnt(a[0]);
+          if (safety && safety.docs && safety.n > nNow) {
+            safety.docs.forEach(function (r) { if (!collMap(r.coll).has(r.id)) collMap(r.coll).set(r.id, r); });
+            idbPutMany('docs', safety.docs.filter(function (r) { return r.k; }));
+            nNow = cnt(safety.docs);
+          }
+          if (prevVer !== APP_VERSION) {
+            metaSet('safety', { ver: prevVer || '', at: nowMs(), n: nNow, docs: a[0].filter(function (r) { return r.k; }) });
+            metaSet('ver', APP_VERSION);
+          }
+          delete metaCache.safety;
+        } catch (e) {}
         if (hashSess && profile && profile.email && hashSess.email && profile.email !== hashSess.email) {
           return idbClear().then(function () { DOCS.clear(); FILES.clear(); metaCache = {}; profile = null; staffList = []; net.last = 0; return saveSession(hashSess); });
         }
