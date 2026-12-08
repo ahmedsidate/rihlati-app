@@ -2382,6 +2382,7 @@ function openCustomerForm(id){
       {k:'phone',label:'الهاتف',type:'tel',ph:'مع رمز الدولة'},
       {k:'passport',label:'رقم جواز السفر',showIf:{k:'kind',v:'person'}},
       {k:'passportExp',label:'تاريخ انتهاء الجواز',type:'date',hint:'للتنبيه قبل انتهائه بستة أشهر',showIf:{k:'kind',v:'person'}},
+      {k:'creditLimit',label:'سقف الدين (اختياري) — ينبّه التطبيق عند تجاوزه',type:'money',ph:'0'},
       {k:'lang',label:'لغة الفواتير والسندات',type:'select',options:[['','الافتراضية (من الإعدادات)'],['ar','العربية'],['fr','الفرنسية'],['ab','عربي + فرنسي']]},
       {k:'note',label:'ملاحظات',type:'textarea',full:true}
     ],
@@ -4399,8 +4400,34 @@ function sbCardPart(){
 }
 
 /* ---------- alerts ---------- */
+/* أقدم تاريخ لمبلغ غير مسدّد لعميل: تُخصم مدفوعاته من أقدم حجوزاته وقيوده فالأحدث */
+function oldestUnpaid(cid){
+  var items=[];
+  S.bookings.forEach(function(b){if(live(b)&&b.customerId===cid&&!b.buyerAgencyId&&num(b.price)>0)items.push({d:b.date||'',a:num(b.price)});});
+  S.ledger.forEach(function(l){if(l.customerId===cid&&num(l.dr)>0)items.push({d:l.date||'',a:num(l.dr)});});
+  items.sort(function(x,y){return x.d.localeCompare(y.d);});
+  var paid=CPAID[cid]||0,run=0;
+  for(var i=0;i<items.length;i++){run+=items[i].a;if(run>paid+0.005)return items[i].d;}
+  return '';
+}
+function debtAlerts(t){
+  var out=[],late=[];
+  S.customers.forEach(function(c){
+    var bal=custBal(c.id);if(bal<=0.005)return;
+    var lim=num(c.creditLimit);
+    if(lim>0&&bal>lim+0.005)out.push({lv:3,text:c.name+' تجاوز سقف الدين: عليه '+mt(bal)+' والسقف '+mt(lim),act:'cu',id:c.id});
+    var d=oldestUnpaid(c.id);if(!d)return;
+    var days=Math.floor((Date.parse(t)-Date.parse(d))/864e5);
+    if(days>=30)late.push({c:c,bal:bal,days:days});
+  });
+  late.sort(function(x,y){return y.days-x.days;});
+  late.slice(0,5).forEach(function(x){out.push({lv:2,text:x.c.name+' متأخر في السداد منذ '+x.days+' يوماً — عليه '+mt(x.bal),act:'cu',id:x.c.id});});
+  if(late.length>5)out.push({lv:2,text:'و '+(late.length-5)+' عملاء آخرين متأخرون أكثر من 30 يوماً',act:'go',id:'customers'});
+  return out;
+}
 function alerts(){
   var t=todayStr(),a=[],adm=isAdmin();
+  if(!S.readonly)a=a.concat(debtAlerts(t));
   S.bookings.forEach(function(b){
     if(!live(b)||!b.travelDate)return;
     var due=num(b.price)-(PAID[b.id]||0);

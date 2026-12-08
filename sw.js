@@ -1,6 +1,6 @@
 /* رحلتي — Service Worker: يخزّن الصفحة وملفاتها ليعمل التطبيق دون إنترنت.
    طلبات Supabase لا تُخزَّن هنا (تتولاها طبقة المزامنة داخل التطبيق). */
-const VERSION = 'rehlati-v24';
+const VERSION = 'rehlati-v25';
 const SHELL = ['./', './index.html', './shim.js', './guide.html', './logo.png', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
