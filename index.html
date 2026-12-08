@@ -2720,16 +2720,33 @@ function listBsp(){
 function openBspConfirm(ids){
   ids=ids.filter(function(i){var k=IDX.tk.get(i);return k&&k.bsp==='pending';});
   if(!ids.length){toast('لا توجد تذاكر قيد الفوترة','bad');return;}
-  var tot=ids.reduce(function(s,i){return s+tkNet(IDX.tk.get(i));},0);
-  openForm({
-    title:'تأكيد فوترة '+ids.length+' تذكرة',submit:'تأكيد وإدخالها في الحساب',done:'دخلت التذاكر حساب الوكالة',
-    values:{billedAt:todayStr()},
-    fields:[{k:'billedAt',label:'تاريخ الفوترة في BSP',type:'date',req:true,full:true,hint:'ستدخل '+ids.length+' تذكرة (إجمالي '+mt(tot)+') حساب الوكالة بهذا التاريخ، وتختفي من هذه الصفحة.'}],
-    onSubmit:function(v){
-      return Promise.all(ids.map(function(i){var k=IDX.tk.get(i);var d=Object.assign({},stripId(k),{bsp:'billed',billedAt:v.billedAt});return setDoc('tickets',i,d);})).then(function(){return ids;});
-    },
-    after:function(){}
+  var tot=ids.reduce(function(z,i){return z+tkNet(IDX.tk.get(i));},0);
+  var rows=ids.map(function(i){var k=IDX.tk.get(i),su=IDX.su.get(k.supplierId);
+    return '<tr data-id="'+i+'"><td>'+esc(k.passenger||'—')+'<small style="display:block;color:var(--muted)">'+esc((su?su.name:'')+(k.route?' — '+k.route:''))+'</small></td><td>'+m(tkNet(k))+'</td><td><input class="bn" dir="ltr" placeholder="157-1234567890" value="'+esc(k.ticketNo||'')+'" style="min-width:150px"></td></tr>';}).join('');
+  showDetail('تأكيد فوترة '+ids.length+' تذكرة','<p style="margin-top:0">ستدخل التذاكر حساب الوكالة (إجمالي '+mt(tot)+') بتاريخ الفوترة، وتختفي من صفحة «قيد الفوترة». <b>رقم التذكرة مطلوب لكل تذكرة.</b></p>'
+    +'<label style="display:block;margin-bottom:10px">تاريخ الفوترة في BSP<input type="date" id="bn_date" value="'+todayStr()+'"></label>'
+    +'<div class="tw"><table class="tbl" id="bn_t"><thead><tr><th>الراكب</th><th>الصافي</th><th>رقم التذكرة</th></tr></thead><tbody>'+rows+'</tbody></table></div><div id="bn_err" class="neg" style="margin-top:8px"></div>',
+    '<span class="sp"></span><button class="btn pri wr" data-act="bn-save">تأكيد وإدخالها في الحساب</button>');
+  window.__bnIds=ids;
+  var first=$('#bn_t input.bn[value=""]')||$('#bn_t input.bn');if(first)setTimeout(function(){first.focus();},50);
+}
+function saveBspConfirm(){
+  var ids=window.__bnIds||[],err=$('#bn_err'),date=$('#bn_date').value;
+  if(!date){err.textContent='حدد تاريخ الفوترة.';return;}
+  var nums={},seen={};
+  var bad=null;
+  [].forEach.call($('#bn_t tbody').querySelectorAll('tr'),function(tr){
+    var v=tr.querySelector('input.bn').value.trim();nums[tr.dataset.id]=v;
+    if(!v&&!bad)bad='أدخل رقم التذكرة لكل التذاكر ('+(IDX.tk.get(tr.dataset.id).passenger||'')+').';
+    var key=v.replace(/\D/g,'')||v;
+    if(v&&seen[key]&&!bad)bad='رقم التذكرة '+v+' مكرر في هذه الدفعة.';
+    seen[key]=1;
+    if(v&&!bad){var dup=S.tickets.find(function(x){return x.id!==tr.dataset.id&&!x.refund&&x.ticketNo&&(x.ticketNo.replace(/\D/g,'')||x.ticketNo)===key&&x.bsp!=='pending';});if(dup)bad='رقم التذكرة '+v+' مسجّل سابقاً لراكب «'+(dup.passenger||'')+'».';}
   });
+  if(bad){err.textContent=bad;return;}
+  var btn=$('[data-act="bn-save"]');if(btn)btn.disabled=true;
+  Promise.all(ids.map(function(i){var k=IDX.tk.get(i);return setDoc('tickets',i,Object.assign({},stripId(k),{bsp:'billed',billedAt:date,ticketNo:nums[i]}));}))
+    .then(function(){closeModal();toast('دخلت '+ids.length+' تذكرة حساب الوكالة');},function(e){if(btn)btn.disabled=false;err.textContent=errMsg(e);});
 }
 function openReissueForm(id){
   var k=IDX.tk.get(id);if(!k)return;
@@ -2838,7 +2855,9 @@ function tkbSave(){
     if(!rows[i].passenger){toast('السطر '+(i+1)+': اسم الراكب مطلوب','bad');return;}
     if(!(num(rows[i].fare)>0)){toast('السطر '+(i+1)+': أدخل سعر التذكرة','bad');return;}
   }
-  var bsp=bspSel||(dir==='in'?'billed':'pending'),now=Date.now(),btn=$('[data-act="tkb-save"]');if(btn)btn.disabled=true;
+  var bsp=bspSel||(dir==='in'?'billed':'pending');
+  if(bsp==='billed'){for(var q=0;q<rows.length;q++)if(!rows[q].ticketNo){toast('السطر '+(q+1)+': رقم التذكرة مطلوب عند الفوترة','bad');return;}}
+  var now=Date.now(),btn=$('[data-act="tkb-save"]');if(btn)btn.disabled=true;
   Promise.all(rows.map(function(r,i){
     var d={by:S.uid,createdAt:now+i,passenger:r.passenger,ticketNo:r.ticketNo||'',pnr:'',airline:air,route:r.route||'',date:date,travelDate:'',supplierId:sid,dir:dir,refund:false,fare:num(r.fare),commission:adm?num(r.commission):0,note:'',bsp:bsp};
     if(bsp==='billed')d.billedAt=todayStr();
@@ -2920,6 +2939,7 @@ function openTicketForm(id,agencyId,pre){
           }
         }else{
           delete d.origFare;delete d.penalty;
+          if(bspV==='billed'&&!String(d.ticketNo||'').trim()&&!d.refund&&(!old||old.bsp==='pending'))throw userErr('رقم التذكرة مطلوب عند فوترة التذكرة.');
           d.bsp=bspV;
           if(bspV==='billed'){if(old&&old.billedAt)d.billedAt=old.billedAt;else if(old&&!old.bsp)delete d.billedAt;else d.billedAt=todayStr();}else delete d.billedAt;
           if(v.fxCur){
@@ -4711,6 +4731,7 @@ var ACT={
     });
   },
   'bsp-ok':function(id){closeModal();openBspConfirm([id]);},
+  'bn-save':function(){saveBspConfirm();},
   'bsp-ok-ag':function(id){openBspConfirm(pendingTickets().filter(function(k){return k.supplierId===id;}).map(function(k){return k.id;}));},
   'tk-reissue':function(id){closeModal();openReissueForm(id);},
   'go-bsp':function(id){S.f.bs.ag=id||'all';go('bsp');},

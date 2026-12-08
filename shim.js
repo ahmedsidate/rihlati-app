@@ -9,7 +9,7 @@
     key: 'sb_publishable_sMWwxTFswhtcU3qHCmyikg_-SPz-jsM'
   };
   if (window.RH_CONFIG) { for (var ck in window.RH_CONFIG) CFG[ck] = window.RH_CONFIG[ck]; }
-  var APP_VERSION = '2.3 (ديسمبر 2026)';
+  var APP_VERSION = '2.4 (ديسمبر 2026)';
   var POLL_MS = 10000, OVERLAP = 100, BATCH_BYTES = 700000;
 
   /* ---------- helpers ---------- */
