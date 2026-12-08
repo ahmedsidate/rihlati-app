@@ -4685,6 +4685,38 @@ function go(v){
   try{history.replaceState(null,'','#'+v);}catch(e){}
   renderView();window.scrollTo(0,0);
 }
+/* لقطة للوكيل الذكي (واتساب): أرصدة وصندوق ورحلات تُحسب بنفس منطق التطبيق ويقرؤها الخادم للقراءة فقط */
+var agSnapLast='',agSnapAt=0,agSnapT=0;
+function buildAgentSnap(){
+  var t=todayStr(),mo=t.slice(0,7),b=boxBalances(),tin=0,tout=0,min=0,mout=0;
+  S.txns.forEach(function(x){
+    var a=num(x.amount);if(x.kind==='in'&&x.toCash!==false){if(x.date===t)tin+=a;if((x.date||'').slice(0,7)===mo)min+=a;}
+    else if(x.kind==='out'&&x.fromCash!==false){if(x.date===t)tout+=a;if((x.date||'').slice(0,7)===mo)mout+=a;}
+  });
+  var boxes={};ACCTS.forEach(function(a){if(a==='cash'||Math.abs(b[a])>0.005)boxes[METHODS[a]]=Math.round(b[a]*100)/100;});
+  var ags=S.suppliers.map(function(x){var p=PEND[x.id]||{n:0,out:0,inn:0};return {name:x.name,type:x.type,owedToThem:Math.round(supBal(x.id)*100)/100,pendingTickets:p.n};}).filter(function(x){return Math.abs(x.owedToThem)>0.005||x.pendingTickets;});
+  var cus=S.customers.map(function(c){return {name:c.name,kind:c.kind==='org'?'مؤسسة':'فرد',owesUs:Math.round(custBal(c.id)*100)/100,phone:c.phone||''};}).filter(function(c){return Math.abs(c.owesUs)>0.005;}).sort(function(x,y){return y.owesUs-x.owesUs;}).slice(0,250);
+  var pend=pendingTickets();
+  return {agency:S.settings.agency||'',currency:S.settings.currency||'',cashTotal:Math.round(cashBalance()*100)/100,boxes:boxes,
+    today:{date:t,received:tin,paid:tout},month:{received:min,paid:mout},
+    agencies:ags,customers:cus,receivablesTotal:Math.round(cus.reduce(function(z,c){return z+Math.max(0,c.owesUs);},0)*100)/100,
+    pendingBsp:{count:pend.length,total:Math.round(pend.reduce(function(z,k){return z+tkNet(k);},0)*100)/100},
+    trips30:upcomingTrips(30).map(function(x){return {date:x.date,trip:x.label,pax:x.pax,names:x.names.slice(0,8)};}),
+    bookingsCount:S.bookings.filter(live).length};
+}
+function agentSnapMaybe(){
+  if(!isAdmin()||S.readonly||!allReady()||agSnapT)return;
+  agSnapT=setTimeout(function(){
+    agSnapT=0;
+    try{
+      var o=buildAgentSnap(),j=JSON.stringify(o);
+      if(j===agSnapLast||Date.now()-agSnapAt<180000)return;
+      agSnapLast=j;agSnapAt=Date.now();
+      o.at=new Date().toISOString();
+      col('agent_snap').doc('main').set(o).catch(function(){agSnapLast='';});
+    }catch(e){}
+  },20000);
+}
 var raf=0;
 function refresh(){
   if(raf)return;
@@ -4697,7 +4729,7 @@ function refresh(){
     if(allReady()&&S.ready.recurring){runRecurring();pruneAudit();}
     if(allReady()&&S.hasSettings&&isAdmin()&&S.mcp&&S.settings.driveAuto&&!S.driveAutoDone){S.driveAutoDone=true;if(Date.now()-num((S.settings.driveBackup||{}).at)>20*36e5)driveBackup(true);}
     if(allReady()&&S.hasSettings&&isAdmin()&&S.mcp&&S.settings.sbAuto&&!S.sbAutoDone){S.sbAutoDone=true;if(Date.now()-num((S.settings.sbSync||{}).at)>20*36e5)setTimeout(function(){sbSync(true);},driveBusy?8000:0);}
-    ensureNames();
+    ensureNames();agentSnapMaybe();
   },16);
 }
 function ensureNames(){
