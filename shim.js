@@ -9,7 +9,7 @@
     key: 'sb_publishable_sMWwxTFswhtcU3qHCmyikg_-SPz-jsM'
   };
   if (window.RH_CONFIG) { for (var ck in window.RH_CONFIG) CFG[ck] = window.RH_CONFIG[ck]; }
-  var APP_VERSION = '2.6 (ديسمبر 2026)';
+  var APP_VERSION = '2.7 (ديسمبر 2026)';
   var POLL_MS = 10000, OVERLAP = 100, BATCH_BYTES = 700000;
 
   /* ---------- helpers ---------- */
@@ -200,8 +200,9 @@
     if (coll === 'settings' && r !== 'admin') return false;
     return true;
   }
-  var GUARDED = { bookings: 1, txns: 1, tickets: 1, customers: 1, pilgrims: 1, programs: 1, suppliers: 1, quotes: 1 };
+  var GUARDED = { bookings: 1, txns: 1, tickets: 1, customers: 1, pilgrims: 1, programs: 1, suppliers: 1, quotes: 1, closings: 1 };
   function guard(coll, r, del, nd) {
+    if (profile && profile.role === 'employee' && (coll === 'closings' || (coll === 'txns' && ((nd && nd.kind === 'adj') || (r && r.data && r.data.kind === 'adj'))))) return permErr('إقفال الصندوق وتسوية الجرد للمدير فقط.');
     if (!profile || profile.role !== 'employee' || !GUARDED[coll]) return null;
     var pm = profile.perms || {};
     if (coll === 'tickets' && r && r.data && Object.keys(r.data).length && !r.deleted) {
@@ -740,15 +741,20 @@
     function permBox(s) {
       var pm = s.perms || {}, nd = el('input', { type: 'checkbox' }), ld = el('input', { type: 'number', min: '0', step: '1', style: 'width:90px', value: String(pm.lockDays || 0) });
       nd.checked = !!pm.noDelete;
+      var dl = [['cash', 'الصندوق كاملاً (مصروف، دفعة لوكالة، تحويل، الأرصدة) — دون إقفال الصندوق'], ['suppliers', 'صفحة الوكالات والموردين'], ['reports', 'التقارير']].map(function (x) {
+        var cb = el('input', { type: 'checkbox' }); cb.checked = !!pm[x[0]]; cb.setAttribute('data-perm', x[0]);
+        return { key: x[0], cb: cb, row: el('label', { style: 'display:flex;gap:8px;align-items:center;margin:0' }, [cb, 'تفويض: ' + x[1]]) };
+      });
       var sv = el('button', { class: 'rh-btn sm pri', type: 'button', text: 'حفظ القيود', on: { click: function () {
         var np = { noDelete: nd.checked, lockDays: Math.max(0, Math.floor(Number(ld.value) || 0)) };
+        dl.forEach(function (x) { np[x.key] = x.cb.checked; });
         api('/rest/v1/rh_staff?email=eq.' + encodeURIComponent(s.email), { method: 'PATCH', body: { perms: np }, headers: { Prefer: 'return=minimal' } })
           .then(function () { s.perms = np; metaSet('staff', staffList); say('تم حفظ القيود. تسري عند فتح الموظف للتطبيق.', 'good'); }, function () { say('تعذّر الحفظ.', 'bad'); });
       } } });
       return el('div', { class: 'rh-perm', style: 'padding:8px 10px;margin:-4px 0 8px;border:1px dashed var(--line,#D6E0E0);border-radius:9px;display:grid;gap:8px;font-size:14px' }, [
         el('label', { style: 'display:flex;gap:8px;align-items:center;margin:0' }, [nd, 'منع الحذف']),
-        el('label', { style: 'display:flex;gap:8px;align-items:center;margin:0' }, [ld, 'منع تعديل السجلات الأقدم من هذا العدد من الأيام (0 = بلا قيد)']),
-        sv]);
+        el('label', { style: 'display:flex;gap:8px;align-items:center;margin:0' }, [ld, 'منع تعديل السجلات الأقدم من هذا العدد من الأيام (0 = بلا قيد)'])
+      ].concat(dl.map(function (x) { return x.row; })).concat([sv]));
     }
     function drawList() {
       while (listBox.firstChild) listBox.removeChild(listBox.firstChild);

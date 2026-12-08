@@ -1243,6 +1243,8 @@ var S={db:null,user:null,dl:null,admin:false,preview:false,readonly:false,uid:nu
 var IDX={cu:new Map(),su:new Map(),pr:new Map(),bk:new Map(),tk:new Map(),pg:new Map()};
 var PAID={},CPAID={},SPAID={},CBILL={},SCOST={},PSEATS={},TPAID={},TREF={},SREF={},RFD={},ICHG={},IREF={},IPAID={},PEND={},LCR={},LDR={};
 function isAdmin(){return S.admin&&!S.preview;}
+function can(p){return isAdmin()||!!(!S.admin&&!S.readonly&&S.me&&S.me.perms&&S.me.perms[p]);}
+var PERM_NAV={suppliers:'suppliers',reports:'reports'};
 
 /* ---------- helpers ---------- */
 function nid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
@@ -1335,7 +1337,7 @@ function reindex(){
     if(!live(b))return;
     if(b.buyerAgencyId){ICHG[b.buyerAgencyId]=(ICHG[b.buyerAgencyId]||0)+num(b.price);PAID[b.id]=(PAID[b.id]||0)+num(b.price);}
     else if(b.customerId)CBILL[b.customerId]=(CBILL[b.customerId]||0)+num(b.price);
-    if(b.supplierId)SCOST[b.supplierId]=(SCOST[b.supplierId]||0)+num(b.cost);
+    if(b.supplierId&&!b.tkId)SCOST[b.supplierId]=(SCOST[b.supplierId]||0)+num(b.cost);
     if(b.programId)PSEATS[b.programId]=(PSEATS[b.programId]||0)+Math.max(1,num(b.pax));
   });
   /* العميل المؤسسة: كل ما يُدفع يُخصم من حسابه الإجمالي، ويُوزَّع على تذاكره الأقدم فالأحدث */
@@ -1741,6 +1743,23 @@ function openBooking(id){
     +'<a class="btn" target="_blank" rel="noopener" href="'+waLink(text)+'">مشاركة عبر واتساب</a><button class="btn" data-act="wa-tpl" data-id="'+id+'">رسائل جاهزة</button>'
     +(isAdmin()?'<span class="sp"></span><button class="btn danger wr" data-act="del-bk" data-id="'+id+'">حذف</button>':''));
 }
+/* تذكرة الطيران: تُرحَّل للعميل بسعر البيع، وتُنشأ تذكرة «قيد الفوترة» باسم الوكالة المقطوعة عندها بسعر التكلفة */
+function syncFlightTicket(bid,d){
+  var adm=isAdmin(),ex=d.tkId?IDX.tk.get(d.tkId):null;
+  if(d.type!=='flight'||!d.supplierId){
+    if(ex&&adm&&ex.bsp==='pending'&&!ex.refund){d.tkId='';return delDoc('tickets',ex.id).then(function(){return '';});}
+    return Promise.resolve(d.tkId||'');
+  }
+  var info={passenger:d.passenger||'',ticketNo:d.ticketNo||'',pnr:d.ref||'',route:d.title||'',travelDate:d.travelDate||''};
+  if(ex){
+    var nd=Object.assign({},stripId(ex),info);
+    if(adm&&ex.bsp==='pending'){nd.supplierId=d.supplierId;nd.fare=num(d.cost);nd.date=d.date;}
+    return setDoc('tickets',ex.id,nd).then(function(){return ex.id;});
+  }
+  var id=nid();
+  var doc=Object.assign({by:S.uid,createdAt:Date.now(),bookingId:bid,airline:'',date:d.date,supplierId:d.supplierId,dir:'out',refund:false,fare:num(d.cost),commission:0,note:'',bsp:'pending'},info);
+  return setDoc('tickets',id,doc).then(function(){return id;});
+}
 function openBookingForm(id,pre){
   var old=id?IDX.bk.get(id):null,adm=isAdmin();
   var v=old?Object.assign({},old):Object.assign({date:todayStr(),pax:1,status:'pending',type:'flight'},pre||{});
@@ -1766,7 +1785,7 @@ function openBookingForm(id,pre){
     {k:'price',label:'سعر البيع',type:'money',req:true,positive:true}
   ];
   if(adm)fields.push({k:'cost',label:'التكلفة (من المورد)',type:'money',ph:'0'});
-  fields.push({k:'supplierId',label:'الوكالة/المورد المقطوعة عنده التذكرة أو الخدمة (يُرحَّل لحسابه بسعر التكلفة)',type:'select',options:supOpts,full:true});
+  fields.push({k:'supplierId',label:'الوكالة/المورد المقطوعة عنده التذكرة أو الخدمة (يُرحَّل لحسابه بسعر التكلفة)',type:'select',options:supOpts,full:true,hint:'تذكرة الطيران: تُسجَّل على العميل بسعر البيع، وتُنشأ تلقائياً تذكرة «قيد الفوترة» باسم هذه الوكالة بسعر التكلفة.'});
   if(old&&old.buyerAgencyId)fields.push({k:'buyerAgencyId',label:'وكالة مشترية (قديم — يُفضَّل نقلها إلى عميل مؤسسة)',type:'select',options:buyOpts,full:true});
   fields.push({k:'status',label:'الحالة',type:'select',options:statusOpts});
   fields.push({k:'note',label:'ملاحظات',type:'textarea',full:true});
@@ -1793,7 +1812,7 @@ function openBookingForm(id,pre){
         delete d.newName;delete d.newPhone;delete d.newKind;
         if(['umrah','hajj'].indexOf(d.type)<0)d.programId='';
         var bid=old?old.id:nid();
-        return setDoc('bookings',bid,d).then(function(){return bid;});
+        return syncFlightTicket(bid,d).then(function(tk){d.tkId=tk||'';return setDoc('bookings',bid,d);}).then(function(){return bid;});
       });
     },
     after:function(bid){openBooking(bid);}
@@ -1803,7 +1822,9 @@ function deleteBooking(id){
   var b=IDX.bk.get(id);if(!b)return;
   if(S.txns.some(function(t){return t.bookingId===id;})){toast('عليه دفعات مسجّلة. غيّر حالته إلى «ملغى» بدل الحذف.','bad');return;}
   if(S.pilgrims.some(function(p){return p.bookingId===id;})){toast('مرتبط بملفات مسافرين. احذفها أو افصلها أولاً.','bad');return;}
-  confirmBox('حذف الحجز #'+b.no+' نهائياً؟','حذف',function(){return delDoc('bookings',id).then(function(){toast('تم الحذف');});});
+  var lk=b.tkId?IDX.tk.get(b.tkId):null;
+  if(lk&&!isAdmin()){toast('هذا الحجز مرتبط بتذكرة في حساب الوكالة. حذفه للمدير، أو غيّر حالته إلى «ملغى».','bad');return;}
+  confirmBox('حذف الحجز #'+b.no+' نهائياً؟','حذف',function(){return (lk&&lk.bsp==='pending'?delDoc('tickets',lk.id):Promise.resolve()).then(function(){return delDoc('bookings',id);}).then(function(){toast('تم الحذف');});});
 }
 
 /* receipts / payments */
@@ -1982,7 +2003,7 @@ function openTxn(id){
 
 /* cashbox */
 function listTxns(){
-  var f=S.f.cb,adm=isAdmin(),r=periodRange(f.period);
+  var f=S.f.cb,adm=can('cash'),r=periodRange(f.period);
   var a=S.txns.filter(function(t){
     if(!inR(t.date,r[0],r[1]))return false;
     if(t.kind==='out'&&t.fromCash===false)return false;
@@ -2006,12 +2027,12 @@ function listTxns(){
 }
 var PERIODS={month:'هذا الشهر',last:'الشهر الماضي',year:'هذه السنة',all:'كل الفترات'};
 function viewCash(){
-  var adm=isAdmin(),f=S.f.cb;
+  var adm=can('cash'),f=S.f.cb;
   var bal=boxBalances();
   var accTiles=ACCTS.filter(function(a){return a==='cash'||Math.abs(bal[a])>0.005;}).map(function(a){
     return '<div class="tile"><span>'+esc(METHODS[a])+'</span><b'+(bal[a]<-0.005?' class="neg"':'')+'>'+m(bal[a])+'</b></div>';
   }).join('');
-  return head(adm?'الصندوق':'المقبوضات','<button class="btn pri wr" data-act="new-rc">+ سند قبض</button>'+(adm?'<button class="btn wr" data-act="new-ex">+ مصروف</button><button class="btn wr" data-act="new-ap">+ دفعة لوكالة</button><button class="btn wr" data-act="new-xf">تحويل بين الحسابات</button><button class="btn wr" data-act="new-cl">إقفال الصندوق</button><button class="btn" data-act="cl-list">الإقفالات</button><button class="btn" data-act="rec-list">مصاريف دورية</button>':''))
+  return head(adm?'الصندوق':'المقبوضات','<button class="btn pri wr" data-act="new-rc">+ سند قبض</button>'+(adm?'<button class="btn wr" data-act="new-ex">+ مصروف</button><button class="btn wr" data-act="new-ap">+ دفعة لوكالة</button><button class="btn wr" data-act="new-xf">تحويل بين الحسابات</button>'+(isAdmin()?'<button class="btn wr" data-act="new-cl">إقفال الصندوق</button><button class="btn" data-act="cl-list">الإقفالات</button>':'')+'<button class="btn" data-act="rec-list">مصاريف دورية</button>':''))
     +(adm?'<section class="hero" style="margin-bottom:10px"><div><span class="lbl">إجمالي الصندوق</span><strong class="big">'+m(cashBalance())+'</strong><small>مجموع النقد وكل التطبيقات</small></div></section><div class="tiles">'+accTiles+'</div>':'')
     +'<div class="toolbar">'+(adm?'<div class="chips">'+[['all','الكل'],['in','وارد'],['out','صادر'],['xfer','تحويلات'],['adj','جرد']].map(function(c){return '<button class="chip" data-act="cb-kind" data-v="'+c[0]+'" aria-pressed="'+(f.kind===c[0])+'">'+c[1]+'</button>';}).join('')+'</div>':'')
     +'<select data-sel="cb-period" aria-label="الفترة">'+opts(PERIODS,f.period)+'</select></div>'
@@ -2431,7 +2452,8 @@ function saveOrgBatch(cid){
   Promise.all(rows.map(function(r,i){
     var d={no:base+i,by:S.uid,createdAt:now+i,customerId:cid,type:'flight',title:r.title||'',passenger:r.passenger||'',ticketNo:r.ticketNo||'',ref:r.ref||'',date:date,travelDate:r.travelDate||'',pax:1,price:num(r.price),status:'confirmed',note:'',programId:''};
     if(adm){d.cost=num(r.cost);d.supplierId=sid;}
-    return setDoc('bookings',nid(),d);
+    var bid=nid();
+    return syncFlightTicket(bid,d).then(function(tk){d.tkId=tk||'';return setDoc('bookings',bid,d);});
   })).then(function(){toast('تم حفظ '+rows.length+' تذكرة');setTimeout(function(){openCustomer(cid);},450);},function(e){if(btn)btn.disabled=false;toast(errMsg(e),'bad');});
 }
 function openCustomer(id){
@@ -4618,8 +4640,8 @@ function viewSettings(){
 /* ---------- shell, nav, rendering ---------- */
 var VIEWS={staffacc:viewStaffAcc,bsp:viewBsp,quotes:viewQuotes,reminders:viewReminders,pilgrims:viewPilgrims,audit:viewAudit,home:viewHome,bookings:viewBookings,tickets:viewTickets,customers:viewCustomers,cash:viewCash,programs:viewPrograms,suppliers:viewSuppliers,reports:viewReports,settings:viewSettings};
 var LISTS={bsp:listBsp,quotes:listQuotes,reminders:listReminders,pilgrims:listPilgrims,audit:listAudit,tickets:listTickets,bookings:listBookings,customers:listCustomers,cash:listTxns};
-function navItems(){return NAV.filter(function(n){return n[3]==='all'||isAdmin();});}
-function navLabel(n){return (n[0]==='cash'&&!isAdmin())?'المقبوضات':n[1];}
+function navItems(){return NAV.filter(function(n){return n[3]==='all'||isAdmin()||(PERM_NAV[n[0]]&&can(PERM_NAV[n[0]]));});}
+function navLabel(n){return (n[0]==='cash'&&!can('cash'))?'المقبوضات':n[1];}
 function navBtn(n){return '<button class="nv" data-act="go" data-id="'+n[0]+'">'+n[2]+'<span>'+esc(navLabel(n))+'</span></button>';}
 function themeInit(){try{var t=localStorage.getItem('rh-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}}
 function themeToggle(){
@@ -4633,7 +4655,7 @@ function roleChip(){
   if(S.admin)return '<button class="rolechip'+(S.preview?'':' adm')+'" data-act="toggle-preview" title="تبديل المعاينة">'+(S.preview?'معاينة: موظف ↩':'الإدارة')+'</button>';
   return '<span class="rolechip">موظف</span>';
 }
-function chromeSig(){return [S.settings.agency,isAdmin(),S.readonly,S.me.name,S.preview].join('|');}
+function chromeSig(){return [S.settings.agency,isAdmin(),can('cash'),can('suppliers'),can('reports'),S.readonly,S.me.name,S.preview].join('|');}
 function shell(){
   var items=navItems(),ag=S.settings.agency||'وكالة السفر';
   var tabs=items.length>5?items.slice(0,4).map(navBtn).join('')+'<button class="nv" data-act="more">'+ICO.more+'<span>المزيد</span></button>':items.map(navBtn).join('');
@@ -4643,7 +4665,7 @@ function shell(){
     +'<nav class="tabbar">'+tabs+'</nav></div>';
   $('#root').classList.toggle('ro',S.readonly);
 }
-function allowed(v){var n=NAV.filter(function(x){return x[0]===v;})[0];return !!n&&(n[3]==='all'||isAdmin());}
+function allowed(v){var n=NAV.filter(function(x){return x[0]===v;})[0];return !!n&&(n[3]==='all'||isAdmin()||!!(PERM_NAV[v]&&can(PERM_NAV[v])));}
 function allReady(){return S.settingsLoaded&&['customers','suppliers','programs','bookings','txns','tickets','pilgrims'].every(function(k){return S.ready[k];});}
 function updateNav(){$$('.nv[data-act="go"]').forEach(function(b){if(b.dataset.id===S.view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});}
 function renderView(){
@@ -4778,9 +4800,9 @@ var ACT={
   'new-rec':function(){openRecurringForm(null);},
   'edit-rec':function(id){openRecurringForm(id);},
   'rec-list':function(){openRecurringList();},
-  'new-cl':function(){openClosingForm();},
+  'new-cl':function(){if(isAdmin())openClosingForm();},
   cl:function(id){openClosing(id);},
-  'cl-list':function(){openClosingsList();},
+  'cl-list':function(){if(isAdmin())openClosingsList();},
   'bk-save':function(){saveBackup();},
   'srv-bk':function(){openServerBackups();},
   'srv-now':function(){window.RH.rpc('rh_backup_now').then(function(){toast('حُفظت نسخة على الخادم');openServerBackups();},function(){toast('تعذّر الحفظ','bad');});},
