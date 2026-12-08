@@ -2782,7 +2782,7 @@ function openReissueForm(id){
     values:{ticketNo:k.ticketNo||'',fare:fx?fx.fare:k.fare,commission:fx?fx.commission:k.commission,date:todayStr(),note:''},
     fields:[
       {k:'ticketNo',label:'رقم التذكرة الجديد',ph:'157-1234567890',full:true},
-      {k:'fare',label:'السعر الجديد'+(fx?' ('+fx.cur+')':' ('+cur+')'),type:'money',req:true,positive:true},
+      {k:'fare',label:'السعر الجديد'+(fx?' ('+fx.cur+')':' ('+cur+')')+(isAdmin()?'':' (للمدير)'),type:'money',req:true,positive:true,ro:!isAdmin()},
       {k:'commission',label:'العمولة'+(fx?' ('+fx.cur+')':'')+(isAdmin()?'':' (للمدير)'),type:'money'},
       {k:'date',label:'تاريخ إعادة الإصدار',type:'date',req:true},
       {k:'note',label:'سبب إعادة الإصدار',full:true,ph:'مثال: تغيير موعد'}
@@ -2790,12 +2790,13 @@ function openReissueForm(id){
     onSubmit:function(v){
       var d=Object.assign({},stripId(k));
       var h=(Array.isArray(k.reissues)?k.reissues.slice():[]);
-      h.push({date:v.date,oldNo:k.ticketNo||'',oldFare:fx?fx.fare:num(k.fare),oldComm:fx?fx.commission:num(k.commission),no:v.ticketNo||'',fare:num(v.fare),comm:isAdmin()?num(v.commission):(fx?fx.commission:num(k.commission)),note:v.note||'',by:S.uid});
+      h.push({date:v.date,oldNo:k.ticketNo||'',oldFare:fx?fx.fare:num(k.fare),oldComm:fx?fx.commission:num(k.commission),no:v.ticketNo||'',fare:isAdmin()?num(v.fare):(fx?fx.fare:num(k.fare)),comm:isAdmin()?num(v.commission):(fx?fx.commission:num(k.commission)),note:v.note||'',by:S.uid});
       d.reissues=h.slice(-60);
       d.ticketNo=v.ticketNo||k.ticketNo||'';
       var cm=isAdmin()?num(v.commission):(fx?fx.commission:num(k.commission));
-      if(fx){d.fx=Object.assign({},fx,{fare:num(v.fare),commission:cm});d.fare=Math.round(num(v.fare)*fx.rate*100)/100;d.commission=Math.round(cm*fx.rate*100)/100;}
-      else{d.fare=num(v.fare);d.commission=cm;}
+      var nf=isAdmin()?num(v.fare):(fx?fx.fare:num(k.fare));
+      if(fx){d.fx=Object.assign({},fx,{fare:nf,commission:cm});d.fare=Math.round(nf*fx.rate*100)/100;d.commission=Math.round(cm*fx.rate*100)/100;}
+      else{d.fare=nf;d.commission=cm;}
       return setDoc('tickets',id,d).then(function(){return id;});
     },
     after:function(){}
@@ -2928,6 +2929,12 @@ function openTicketForm(id,agencyId,pre){
   }
   if((old&&old.dir==='in')||pre.dir==='in')fields.splice(fields.length-1,0,{k:'dir',label:'اتجاه التذكرة (قديم)',type:'select',options:TK_DIR,full:true,hint:'«قُطعت عند الوكالة»: نحن ندفع لها. «قطعتها الوكالة عندنا»: هي تدفع لنا (السعر + عمولتنا).'});
   if(!adm)fields=fields.filter(function(f){return f.k!=='bsp';});
+  var empEdit=!adm&&old&&!old.refund;
+  if(empEdit){
+    var okF=['passenger','pnr','ticketNo','airline','route','travelDate'];
+    fields=fields.filter(function(f){return okF.indexOf(f.k)>=0;}).map(function(f){var o=Object.assign({},f);delete o.showIf;return o;});
+    if(fields[0])fields[0].hint='يمكنك تعديل هذه البيانات فقط. السعر والعمولة والوكالة والتاريخ والفوترة والحذف للمدير فقط.';
+  }
   fields.push({k:'note',label:'ملاحظات',type:'textarea',full:true});
   openForm({
     title:old?(old.refund?'تعديل استرجاع تذكرة':'تعديل التذكرة'):(pre.refund?'استرجاع تذكرة':'تذكرة جديدة'),
@@ -2943,6 +2950,10 @@ function openTicketForm(id,agencyId,pre){
       }
     },
     onSubmit:function(v){
+      if(empEdit){
+        var dd=Object.assign({},stripId(old));['passenger','pnr','ticketNo','airline','route','travelDate','note'].forEach(function(k){if(v[k]!==undefined)dd[k]=v[k];});
+        return setDoc('tickets',old.id,dd).then(function(){return old.id;});
+      }
       var isRef=v.refund!==undefined?v.refund==='1':!!(old&&old.refund);
       var p=Promise.resolve(v.supplierId);
       if(v.supplierId==='__new'){
@@ -3010,7 +3021,7 @@ function openTicket(id){
     +kv('سجّلها',esc(empName(k.by)))+(k.note?kv('ملاحظات',esc(k.note),true):'')+'</dl>'
     +(Array.isArray(k.reissues)&&k.reissues.length?'<h4>سجل إعادة الإصدار ('+k.reissues.length+')</h4><div class="rows">'+k.reissues.slice().reverse().map(function(h){return '<div class="row" style="cursor:default"><span class="r1"><b>'+esc(fdate(h.date))+'</b><small>'+esc((h.oldNo||'—')+' ← '+(h.no||'—'))+(h.note?' · '+esc(h.note):'')+'</small></span><span class="r2">'+m(h.oldFare)+' ← '+m(h.fare)+'</span></div>';}).join('')+'</div>':'')
 ;
-  var canEd=adm||(k.by&&k.by===S.uid);
+  var canEd=adm||!S.readonly;
   showDetail(esc(k.passenger),body,
     (adm&&k.bsp==='pending'&&!k.refund?'<button class="btn pri wr" data-act="bsp-ok" data-id="'+id+'">تأكيد الفوترة</button>':'')
     +(k.bsp==='pending'&&!k.refund?'<button class="btn wr" data-act="tk-reissue" data-id="'+id+'">إعادة إصدار</button>':'')

@@ -9,7 +9,7 @@
     key: 'sb_publishable_sMWwxTFswhtcU3qHCmyikg_-SPz-jsM'
   };
   if (window.RH_CONFIG) { for (var ck in window.RH_CONFIG) CFG[ck] = window.RH_CONFIG[ck]; }
-  var APP_VERSION = '2.5 (ديسمبر 2026)';
+  var APP_VERSION = '2.6 (ديسمبر 2026)';
   var POLL_MS = 10000, OVERLAP = 100, BATCH_BYTES = 700000;
 
   /* ---------- helpers ---------- */
@@ -204,6 +204,16 @@
   function guard(coll, r, del, nd) {
     if (!profile || profile.role !== 'employee' || !GUARDED[coll]) return null;
     var pm = profile.perms || {};
+    if (coll === 'tickets' && r && r.data && Object.keys(r.data).length && !r.deleted) {
+      if (del) return permErr('حذف التذاكر للمدير فقط.');
+      if (nd) {
+        var ALLOWED = ['passenger', 'pnr', 'ticketNo', 'airline', 'route', 'travelDate', 'note', 'reissues'], bad = false;
+        var ks = {}; Object.keys(r.data).concat(Object.keys(nd)).forEach(function (k) { ks[k] = 1; });
+        Object.keys(ks).forEach(function (k) { if (ALLOWED.indexOf(k) < 0 && JSON.stringify(r.data[k]) !== JSON.stringify(nd[k])) bad = true; });
+        if (bad) return permErr('تعديل السعر أو بيانات الحساب للمدير فقط. يمكنك تعديل الراكب والرقم والخطوط والوجهة وتاريخ السفر.');
+        return null;
+      }
+    }
     var st = collMap('settings').get('main'), cu = st && st.data && st.data.closedUntil;
     if (cu) {
       var ds = [r && r.data && !r.deleted ? r.data.date : '', nd && nd.date].filter(Boolean);
