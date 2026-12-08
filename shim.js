@@ -9,7 +9,7 @@
     key: 'sb_publishable_sMWwxTFswhtcU3qHCmyikg_-SPz-jsM'
   };
   if (window.RH_CONFIG) { for (var ck in window.RH_CONFIG) CFG[ck] = window.RH_CONFIG[ck]; }
-  var APP_VERSION = '2.7.1 (ديسمبر 2026)';
+  var APP_VERSION = '2.7.2 (ديسمبر 2026)';
   var POLL_MS = 10000, OVERLAP = 100, BATCH_BYTES = 700000;
 
   /* ---------- helpers ---------- */
@@ -417,8 +417,11 @@
   function touchMe() {
     return api('/rest/v1/rpc/rh_touch', { method: 'POST', body: {} }).then(function (p) {
       if (!p) { var e = new Error('not-staff'); e.notStaff = true; throw e; }
+      var oldPerms = JSON.stringify((profile && profile.perms) || {});
       profile = { role: p.role, name: p.name || '', email: p.email, uid: p.uid, perms: p.perms || {} };
+      var permsChanged = bootedRole && oldPerms !== JSON.stringify(profile.perms);
       return metaSet('profile', profile).then(function () {
+        if (permsChanged && bootedRole === profile.role) { setStatus('تغيّرت صلاحياتك — يُعاد التحميل…'); setTimeout(function () { location.reload(); }, 1200); return; }
         if (bootedRole && bootedRole !== profile.role) { setStatus('تغيّرت صلاحياتك — يُعاد التحميل…'); setTimeout(function () { location.reload(); }, 1200); }
       });
     });
