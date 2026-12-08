@@ -1324,7 +1324,7 @@ function reindex(){
   S.tickets.forEach(function(k){
     if(!k.supplierId)return;
     var a=tkNet(k),ti=tkIn(k);
-    if(tkPending(k)){var pe=PEND[k.supplierId]||(PEND[k.supplierId]={n:0,out:0,inn:0}),sg0=k.refund?-1:1;if(!k.refund)pe.n++;if(ti)pe.inn+=sg0*a;else pe.out+=sg0*a;return;}
+    if(tkPending(k)){var pe=PEND[k.supplierId]||(PEND[k.supplierId]={n:0,out:0,inn:0}),sg0=k.refund?-1:1;if(!k.refund)pe.n++;if(ti)pe.inn+=sg0*a;else pe.out+=sg0*a;}
     if(k.refund){
       if(ti)IREF[k.supplierId]=(IREF[k.supplierId]||0)+a;else SREF[k.supplierId]=(SREF[k.supplierId]||0)+a;
       if(k.refundOf){TREF[k.refundOf]=(TREF[k.refundOf]||0)+a;RFD[k.refundOf]=true;}
@@ -1547,11 +1547,36 @@ function goalCard(sm){
   }
   return '<section class="card" style="margin-bottom:14px"><h3>أهداف هذا الشهر <small style="color:var(--muted);font-weight:400">— بقي '+left+' يوماً</small></h3>'+(gs>0?row('المبيعات',sm.sales,gs):'')+(gp>0?row('الربح',sm.profit,gp):'')+'</section>';
 }
+/* الرحلات القادمة مجمّعة (تاريخ السفر + الوجهة) مع عدد المسافرين */
+function upcomingTrips(days){
+  var t=todayStr(),to=addDays(t,days),g={};
+  function add(date,label,n,name){
+    var key=date+'|'+label,r=g[key]||(g[key]={date:date,label:label,pax:0,names:[]});r.pax+=n;if(name)r.names.push(name);
+  }
+  S.bookings.forEach(function(b){
+    if(!live(b)||!b.travelDate||b.travelDate<t||b.travelDate>to)return;
+    add(b.travelDate,(b.title||TYPES[b.type]||'رحلة'),Math.max(1,num(b.pax)),b.passenger||custName(b.customerId));
+  });
+  S.tickets.forEach(function(k){
+    if(k.refund||RFD[k.id]||!k.travelDate||k.travelDate<t||k.travelDate>to)return;
+    add(k.travelDate,(k.route||'تذكرة'),1,k.passenger);
+  });
+  return Object.keys(g).map(function(x){return g[x];}).sort(function(a,b){return a.date.localeCompare(b.date)||a.label.localeCompare(b.label,'ar');});
+}
+function tripsCard(days,title){
+  var a=upcomingTrips(days),tot=a.reduce(function(z,x){return z+x.pax;},0);
+  function rel(d){var n=daysTo(d);return n===0?'اليوم':(n===1?'غداً':(n===2?'بعد يومين':'بعد '+n+' يوماً'));}
+  return '<section class="card flush"><h3 style="padding:16px 18px 0">'+esc(title)+(a.length?' <small style="color:var(--muted);font-weight:400">— '+a.length+' رحلة · '+tot+' مسافر</small>':'')+'</h3>'
+    +(a.length?'<div class="tw"><table class="tbl"><thead><tr><th>السفر</th><th>الرحلة / الوجهة</th><th>المسافرون</th><th>الأسماء</th></tr></thead><tbody>'
+      +a.map(function(x){var nm=x.names.slice(0,6).map(esc).join('، ')+(x.names.length>6?' … +'+(x.names.length-6):'');return '<tr><td data-l="السفر">'+esc(fdate(x.date))+'<small>'+rel(x.date)+'</small></td><td class="main" data-l="الرحلة">'+esc(x.label)+'</td><td data-l="المسافرون"><b>'+x.pax+'</b></td><td data-l="الأسماء"><small>'+nm+'</small></td></tr>';}).join('')+'</tbody></table></div>'
+      :'<div style="padding:0 18px 16px">'+emptyBox('لا توجد رحلات قادمة','ستظهر هنا الرحلات التي لها تاريخ سفر مع عدد المسافرين على كل رحلة.')+'</div>')
+    +'</section>';
+}
 function viewHome(){
   var adm=isAdmin(),t=todayStr();
   var quick='<div class="quick wr"><button class="btn pri" data-act="new-bk">+ حجز جديد</button><button class="btn" data-act="new-rc">+ سند قبض</button><button class="btn" data-act="new-cu">+ عميل جديد</button><button class="btn" data-act="gs">🔍 بحث شامل</button></div>';
   var upcoming=S.bookings.filter(function(b){return live(b)&&b.travelDate&&b.travelDate>=t&&b.travelDate<=addDays(t,14);}).sort(function(a,b){return a.travelDate.localeCompare(b.travelDate);}).slice(0,6);
-  var upCard='<section class="card"><h3>رحلات خلال 14 يوماً</h3>'+(upcoming.length?'<div class="rows">'+upcoming.map(rowBk).join('')+'</div>':emptyBox('لا توجد رحلات قريبة','ستظهر هنا الحجوزات التي يحين سفرها قريباً.'))+'</section>';
+  var upCard=tripsCard(14,'رحلات خلال 14 يوماً');
   if(!adm){
     var my=S.bookings.filter(function(b){return b.by&&b.by===S.uid;}).sort(function(a,b){return num(b.createdAt)-num(a.createdAt);});
     var myToday=my.filter(function(b){return b.date===t&&live(b);});
@@ -2535,16 +2560,17 @@ function agEntries(id){
   S.bookings.forEach(function(b){if(b.supplierId===id&&live(b)&&num(b.cost))ent.push({date:b.date,t:num(b.createdAt),text:'حجز #'+b.no+' — '+custName(b.customerId),cr:num(b.cost),dr:0});
     if(b.buyerAgencyId===id&&live(b)&&num(b.price))ent.push({date:b.date,t:num(b.createdAt),text:'حجز #'+b.no+' (بسعر البيع) — '+custName(b.customerId),cr:0,dr:num(b.price)});});
   S.tickets.forEach(function(k){
-    if(k.supplierId!==id||tkPending(k))return;
+    if(k.supplierId!==id)return;
+    var pend=tkPending(k)?' — قيد الفوترة':'';
     var who=(k.passenger||'')+(k.ticketNo?' ('+String(k.ticketNo).replace(/-/g,'\u2011')+')':''),ti=tkIn(k);
     if(k.refund){
-      var rt='استرجاع تذكرة '+who+(num(k.penalty)?' (بعد خصم '+mt(k.penalty)+')':'');
+      var rt='استرجاع تذكرة '+who+(num(k.penalty)?' (بعد خصم '+mt(k.penalty)+')':'')+pend;
       ent.push(ti?{date:tkDate(k),t:num(k.createdAt),text:rt+' — قُطعت عندنا',cr:tkNet(k),dr:0}:{date:tkDate(k),t:num(k.createdAt),text:rt,cr:0,dr:tkNet(k)});
     }else if(ti){
-      ent.push({date:tkDate(k),t:num(k.createdAt),text:'تذكرة قطعتها عندنا '+who+' — السعر',cr:0,dr:num(k.fare)});
+      ent.push({date:tkDate(k),t:num(k.createdAt),text:'تذكرة قطعتها عندنا '+who+' — السعر'+pend,cr:0,dr:num(k.fare)});
       if(num(k.commission))ent.push({date:tkDate(k),t:num(k.createdAt)+1,text:'عمولتنا على تذكرة '+(k.passenger||''),cr:0,dr:num(k.commission)});
     }else{
-      ent.push({date:tkDate(k),t:num(k.createdAt),text:'تذكرة '+who+' — السعر',cr:num(k.fare),dr:0});
+      ent.push({date:tkDate(k),t:num(k.createdAt),text:'تذكرة '+who+' — السعر'+pend,cr:num(k.fare),dr:0});
       if(num(k.commission))ent.push({date:tkDate(k),t:num(k.createdAt)+1,text:'عمولة تذكرة '+(k.passenger||''),cr:num(k.commission),dr:0});
     }
   });
@@ -2568,7 +2594,7 @@ function openSupplier(id){
     +(cr||pd||rf?kv('تذاكر وخدمات عندها (علينا)',m(cr))+kv('المدفوع لها والخصومات',m(pd))+(rf?kv('المسترجع من تذاكرنا عندها',m(rf)):''):'')
     +(ic||ip||ir?kv('تذاكر قطعتها عندنا (مطلوبة منها)',m(ic))+kv('المقبوض منها',m(ip))+(ir?kv('المسترجع من تذاكرها',m(ir)):''):'')
     +kv('الرصيد',acctPill(bal),true)
-    +(PEND[id]&&PEND[id].n?kv('تذاكر قيد الفوترة (غير محتسبة)',PEND[id].n+' تذكرة — '+m(Math.abs(PEND[id].out+PEND[id].inn))+' <a href="#" data-act="go-bsp" data-id="'+esc(id)+'" style="color:var(--brand)">عرضها</a>',true):'')
+    +(PEND[id]&&PEND[id].n?kv('منها قيد الفوترة (مشمولة في الرصيد)',PEND[id].n+' تذكرة — '+m(Math.abs(PEND[id].out+PEND[id].inn))+' <a href="#" data-act="go-bsp" data-id="'+esc(id)+'" style="color:var(--brand)">عرضها</a>',true):'')
     +(s.note?kv('ملاحظات',esc(s.note),true):'')+'</dl>'
     +'<p style="color:var(--muted);margin-bottom:6px">دائنة: علينا مبلغ لها · مدينة: لنا مبلغ عندها</p>'
     +'<h4>كشف الحساب</h4>'+(ent.length?acctStatement(ent):'<p style="color:var(--muted)">لا توجد حركات بعد.</p>');
@@ -2692,7 +2718,7 @@ function viewBsp(){
   var agIds={};pendingTickets().forEach(function(k){agIds[k.supplierId]=1;});
   var opts='<option value="all">كل الوكالات</option>'+Object.keys(agIds).map(function(id){var s=IDX.su.get(id);return {id:id,n:s?s.name:'—'};}).sort(function(a,b){return a.n.localeCompare(b.n,'ar');}).map(function(x){return '<option value="'+esc(x.id)+'"'+(S.f.bs.ag===x.id?' selected':'')+'>'+esc(x.n)+'</option>';}).join('');
   return head('تذاكر قيد الفوترة (BSP)','<button class="btn pri wr" data-act="new-tk">+ تذكرة جديدة</button><button class="btn wr" data-act="new-tkb">⚡ إدخال سريع</button>')
-    +'<p style="color:var(--muted);margin:-4px 0 12px">تذاكر أُصدرت ولم تُفوتَر بعد في BSP، وما زالت تُعدَّل وتُعاد كل يوم. <b>لا تدخل حساب الوكالة</b> حتى تضغط «تأكيد الفوترة».</p>'
+    +'<p style="color:var(--muted);margin:-4px 0 12px">تذاكر أُصدرت ولم تُفوتَر بعد في BSP، وما زالت تُعدَّل وتُعاد كل يوم. <b>تدخل رصيد الوكالة بقيمتها الحالية</b> (وتتغير مع كل تعديل أو إعادة إصدار)، وعند «تأكيد الفوترة» يُثبَّت الناتج النهائي ويلزم رقم التذكرة.</p>'
     +bspSummary()+'<div class="toolbar"><input type="search" id="q" data-search="bs" placeholder="ابحث باسم الراكب أو رقم التذكرة أو الوجهة…" value="'+esc(S.f.bs.q)+'" aria-label="بحث"><select data-sel="bs-ag" aria-label="الوكالة">'+opts+'</select></div><div id="list">'+listBsp()+'</div>';
 }
 function listBsp(){
@@ -2889,7 +2915,7 @@ function openTicketForm(id,agencyId,pre){
     {k:'travelDate',label:'تاريخ السفر',type:'date'},
     {k:'supplierId',label:'الوكالة',type:'select',options:agOpts,req:true,full:true},
     {k:'newAgency',label:'اسم الوكالة الجديدة',req:true,full:true,showIf:{k:'supplierId',v:'__new'}},
-    {k:'bsp',label:'حالة الفوترة في BSP',type:'select',options:[['pending','قيد الفوترة — لم تُفوتَر بعد (لا تدخل حساب الوكالة)'],['billed','مفوترة — تدخل حساب الوكالة']],full:true,showIf:{k:'refund',v:''},hint:'التذاكر التي ما زالت تُعاد وتُعدَّل تبقى «قيد الفوترة» وتظهر في صفحة خاصة، وعند تأكيد فوترتها تدخل حساب الوكالة.'},
+    {k:'bsp',label:'حالة الفوترة في BSP',type:'select',options:[['pending','قيد الفوترة — لم تُفوتَر بعد (تدخل الرصيد مؤقتاً بقيمتها الحالية)'],['billed','مفوترة — تدخل حساب الوكالة']],full:true,showIf:{k:'refund',v:''},hint:'التذاكر التي ما زالت تُعاد وتُعدَّل تبقى «قيد الفوترة» وتظهر في صفحة خاصة، وعند تأكيد فوترتها تدخل حساب الوكالة.'},
     {k:'fxCur',label:'عملة التذكرة',type:'select',options:[['','بعملة الحساب ('+(S.settings.currency||'')+')'],['EUR','يورو (EUR)'],['USD','دولار (USD)'],['MAD','درهم مغربي (MAD)'],['SAR','ريال سعودي (SAR)'],['AED','درهم إماراتي (AED)'],['XOF','فرنك غرب إفريقيا (XOF)'],['DZD','دينار جزائري (DZD)']],showIf:{k:'refund',v:''},hint:'اختر عملة أجنبية إن كانت الوكالة تحاسبك بها؛ تُحوَّل المبالغ إلى عملة الحساب بسعر الصرف.'},
     {k:'fxRate',label:'سعر الصرف (كم '+(S.settings.currency||'وحدة')+' لكل 1 من العملة الأجنبية)',type:'money',positive:true,showIf:{k:'fxCur',in:['EUR','USD','MAD','SAR','AED','XOF','DZD']}},
     {k:'fare',label:'سعر التذكرة',type:'money',req:true,positive:true,showIf:{k:'refund',v:''},hint:'بالعملة المختارة أعلاه.'}
@@ -2976,7 +3002,7 @@ function openTicket(id){
     +kv('رقم الحجز (PNR)',k.pnr?'<bdi class="n">'+esc(k.pnr)+'</bdi>':'')+kv('رقم التذكرة',k.ticketNo?'<bdi class="n">'+esc(k.ticketNo)+'</bdi>':'')
     +kv('شركة الخطوط',esc(k.airline))+kv('الوجهة',esc(k.route))+kv('التاريخ',esc(fdate(k.date)))+kv('تاريخ السفر',esc(fdate(k.travelDate)))
     +kv('الوكالة',esc(su?su.name:'محذوفة'),true)
-    +(k.refund?'':kv('حالة الفوترة',tkPending(k)?pill('قيد الفوترة في BSP — غير محتسبة في الحساب','warn'):pill('مفوترة'+(k.billedAt?' بتاريخ '+fdate(k.billedAt):''),'good'),true))
+    +(k.refund?'':kv('حالة الفوترة',tkPending(k)?pill('قيد الفوترة في BSP — محتسبة في الحساب بقيمتها الحالية حتى تُثبَّت','warn'):pill('مفوترة'+(k.billedAt?' بتاريخ '+fdate(k.billedAt):''),'good'),true))
     +(k.fx?kv('بالعملة الأجنبية',esc(NF.format(num(k.fx.fare))+' '+k.fx.cur+(num(k.fx.commission)?' + عمولة '+NF.format(num(k.fx.commission)):'')+' × '+k.fx.rate),true):'')
     +(orig?kv('التذكرة الأصلية','<a href="#" data-act="tk" data-id="'+orig.id+'" style="color:var(--brand)">'+esc(orig.passenger+(orig.ticketNo?' — '+orig.ticketNo:''))+'</a>',true):'')
     +kv(k.refund?'المبلغ المسترد (يُخصم من حساب الوكالة)':'سعر التذكرة',k.refund?'<span class="neg">'+m(-num(k.fare))+'</span>':m(k.fare))
@@ -3389,7 +3415,7 @@ function agPeriod(id,from,to){
 }
 function agStatementText(su,from,to){
   var r=agPeriod(su.id,from,to),per=(from||to)?'\nالفترة: '+(from?fdate(from):'البداية')+' — '+(to?fdate(to):'اليوم'):'';
-  return (S.settings.agency||'')+'\nكشف حساب: '+su.name+per+'\nالتاريخ: '+fdate(todayStr())+'\nالرصيد: '+balText(r.close)+(PEND[su.id]&&PEND[su.id].n?'\nتذاكر قيد الفوترة (غير محتسبة): '+PEND[su.id].n+' بقيمة '+mt(Math.abs(PEND[su.id].out+PEND[su.id].inn)):'');
+  return (S.settings.agency||'')+'\nكشف حساب: '+su.name+per+'\nالتاريخ: '+fdate(todayStr())+'\nالرصيد: '+balText(r.close)+(PEND[su.id]&&PEND[su.id].n?'\nمنها تذاكر قيد الفوترة (مشمولة في الرصيد): '+PEND[su.id].n+' بقيمة '+mt(Math.abs(PEND[su.id].out+PEND[su.id].inn)):'');
 }
 function agStatementHtml(su,from,to){
   DL='ar';
@@ -3403,7 +3429,7 @@ function agStatementHtml(su,from,to){
     +'<table class="st"><thead><tr><th '+th+'>التاريخ</th><th '+th+'>البيان</th><th '+th+'>مدين</th><th '+th+'>دائن</th><th '+th+'>الرصيد</th></tr></thead><tbody>'+(rows||'<tr><td '+td+' colspan="5">لا توجد حركات.</td></tr>')+'</tbody></table>'
     +'<div class="doc-amt"><span>'+(per?'الرصيد في نهاية الفترة':'الرصيد النهائي')+'</span><b>'+dm(Math.abs(bal))+'</b></div>'
     +'<div class="doc-rows"><div><span>الحالة</span><b>'+esc(balText(bal))+'</b></div></div>'
-    +'<div class="doc-note">دائنة: المبلغ مستحق للوكالة على «'+esc(S.settings.agency||'')+'». مدينة: المبلغ مستحق لنا على الوكالة.'+(PEND[su.id]&&PEND[su.id].n?'\nتذاكر قيد الفوترة في BSP (غير محتسبة في هذا الرصيد): '+PEND[su.id].n+' تذكرة بقيمة '+mt(Math.abs(PEND[su.id].out+PEND[su.id].inn)):'')+'</div>'+footBlock();
+    +'<div class="doc-note">دائنة: المبلغ مستحق للوكالة على «'+esc(S.settings.agency||'')+'». مدينة: المبلغ مستحق لنا على الوكالة.'+(PEND[su.id]&&PEND[su.id].n?'\nمنها تذاكر قيد الفوترة في BSP (مشمولة في هذا الرصيد، وتُعدَّل عند إعادة الإصدار): '+PEND[su.id].n+' تذكرة بقيمة '+mt(Math.abs(PEND[su.id].out+PEND[su.id].inn)):'')+'</div>'+footBlock();
 }
 
 
@@ -4148,6 +4174,7 @@ function viewReminders(){
   var f=S.f.rm,all=rmItems(),todo=all.filter(function(x){return !x.sent;}).length;
   var kinds=[['all','الكل'],['pass','الجوازات'],['trip','الرحلات'],['docs','الوثائق'],['due','المبالغ'],['inst','الأقساط']];
   return head('التذكيرات','')
+    +tripsCard(30,'الرحلات القادمة (30 يوماً) وعدد المسافرين')+'<div style="height:12px"></div>'
     +'<p style="color:var(--muted);margin:-4px 0 12px">يحسب التطبيق تلقائياً من تحتاج تذكيراً. اضغط «إرسال واتساب» فتُفتح المحادثة والرسالة جاهزة، وتُسجَّل كمُرسَلة. <b>'+todo+'</b> تذكير معلّق.</p>'
     +'<div class="toolbar"><div class="chips">'+kinds.map(function(c){return '<button class="chip" data-act="rm-kind" data-v="'+c[0]+'" aria-pressed="'+(f.kind===c[0])+'">'+c[1]+'</button>';}).join('')+'</div></div>'
     +'<div class="toolbar"><div class="chips"><button class="chip" data-act="rm-st" data-v="todo" aria-pressed="'+(f.st==='todo')+'">لم تُرسل</button><button class="chip" data-act="rm-st" data-v="all" aria-pressed="'+(f.st==='all')+'">الكل</button></div>'
