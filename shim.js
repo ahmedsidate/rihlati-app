@@ -9,7 +9,7 @@
     key: 'sb_publishable_sMWwxTFswhtcU3qHCmyikg_-SPz-jsM'
   };
   if (window.RH_CONFIG) { for (var ck in window.RH_CONFIG) CFG[ck] = window.RH_CONFIG[ck]; }
-  var APP_VERSION = '2.7 (ديسمبر 2026)';
+  var APP_VERSION = '2.7.1 (ديسمبر 2026)';
   var POLL_MS = 10000, OVERLAP = 100, BATCH_BYTES = 700000;
 
   /* ---------- helpers ---------- */
@@ -209,6 +209,7 @@
       if (del) return permErr('حذف التذاكر للمدير فقط.');
       if (nd) {
         var ALLOWED = ['passenger', 'pnr', 'ticketNo', 'airline', 'route', 'travelDate', 'note', 'reissues'], bad = false;
+        if (r.data.bookingId && r.data.bsp === 'pending' && !r.data.refund) ALLOWED = ALLOWED.concat(['fare', 'supplierId', 'date']);
         var ks = {}; Object.keys(r.data).concat(Object.keys(nd)).forEach(function (k) { ks[k] = 1; });
         Object.keys(ks).forEach(function (k) { if (ALLOWED.indexOf(k) < 0 && JSON.stringify(r.data[k]) !== JSON.stringify(nd[k])) bad = true; });
         if (bad) return permErr('تعديل السعر أو بيانات الحساب للمدير فقط. يمكنك تعديل الراكب والرقم والخطوط والوجهة وتاريخ السفر.');

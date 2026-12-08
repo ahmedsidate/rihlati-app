@@ -1753,7 +1753,7 @@ function syncFlightTicket(bid,d){
   var info={passenger:d.passenger||'',ticketNo:d.ticketNo||'',pnr:d.ref||'',route:d.title||'',travelDate:d.travelDate||''};
   if(ex){
     var nd=Object.assign({},stripId(ex),info);
-    if(adm&&ex.bsp==='pending'){nd.supplierId=d.supplierId;nd.fare=num(d.cost);nd.date=d.date;}
+    if(ex.bsp==='pending'){nd.supplierId=d.supplierId;nd.fare=num(d.cost);nd.date=d.date;}
     return setDoc('tickets',ex.id,nd).then(function(){return ex.id;});
   }
   var id=nid();
@@ -1784,7 +1784,7 @@ function openBookingForm(id,pre){
     {k:'pax',label:'عدد المسافرين',type:'money',def:1,positive:true,req:true},
     {k:'price',label:'سعر البيع',type:'money',req:true,positive:true}
   ];
-  if(adm)fields.push({k:'cost',label:'التكلفة (من المورد)',type:'money',ph:'0'});
+  fields.push({k:'cost',label:'التكلفة (من المورد)',type:'money',ph:'0'});
   fields.push({k:'supplierId',label:'الوكالة/المورد المقطوعة عنده التذكرة أو الخدمة (يُرحَّل لحسابه بسعر التكلفة)',type:'select',options:supOpts,full:true,hint:'تذكرة الطيران: تُسجَّل على العميل بسعر البيع، وتُنشأ تلقائياً تذكرة «قيد الفوترة» باسم هذه الوكالة بسعر التكلفة.'});
   if(old&&old.buyerAgencyId)fields.push({k:'buyerAgencyId',label:'وكالة مشترية (قديم — يُفضَّل نقلها إلى عميل مؤسسة)',type:'select',options:buyOpts,full:true});
   fields.push({k:'status',label:'الحالة',type:'select',options:statusOpts});
@@ -2423,7 +2423,7 @@ function orgTicketsBlock(id){
 }
 /* إدخال سريع لتذاكر مؤسسة (حجوزات متعددة لعميل واحد) */
 function openOrgBatch(cid){
-  var c=IDX.cu.get(cid);if(!c)return;var adm=isAdmin();
+  var c=IDX.cu.get(cid);if(!c)return;var adm=true;
   var sup=[['','— بدون —']].concat(S.suppliers.filter(function(x){return live(x);}).map(function(x){return [x.id,x.name];}));
   function row(){return '<tr><td><input class="ob" data-f="passenger" placeholder="اسم الراكب"></td><td><input class="ob" data-f="ticketNo" dir="ltr" placeholder="رقم التذكرة"></td><td><input class="ob" data-f="ref" dir="ltr" placeholder="رقم الحجز"></td><td><input class="ob" data-f="title" placeholder="الوجهة"></td><td><input class="ob" data-f="travelDate" type="date"></td><td><input class="ob" data-f="price" inputmode="decimal" placeholder="سعر البيع" style="width:90px"></td>'+(adm?'<td><input class="ob" data-f="cost" inputmode="decimal" placeholder="التكلفة" style="width:80px"></td>':'')+'<td><button class="btn sm" data-act="ob-del" aria-label="حذف السطر">×</button></td></tr>';}
   window.__obRow=row;
@@ -2440,7 +2440,7 @@ function openOrgBatch(cid){
   });
 }
 function saveOrgBatch(cid){
-  var adm=isAdmin(),date=$('#ob_date').value,sid=adm&&$('#ob_sup')?$('#ob_sup').value:'';
+  var adm=true,date=$('#ob_date').value,sid=adm&&$('#ob_sup')?$('#ob_sup').value:'';
   if(!date){toast('حدد التاريخ','bad');return;}
   var rows=[].slice.call($('#ob_t tbody').querySelectorAll('tr')).map(function(tr){var o={};[].forEach.call(tr.querySelectorAll('input.ob'),function(i){o[i.dataset.f]=i.value.trim();});return o;}).filter(function(o){return o.passenger||o.ticketNo||o.ref||o.title||o.price;});
   if(!rows.length){toast('لا توجد أسطر لحفظها','bad');return;}
