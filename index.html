@@ -1892,7 +1892,7 @@ function openPayoutForm(pre){
     onChange:syncFromCash,
     onSubmit:function(v){
       var id=nid();
-      return setDoc('txns',id,{kind:'out',no:nextNo(S.txns),amount:v.amount,method:v.method,date:v.date,category:v.category,fromCash:v.fromCash==='1',note:v.note||'',empId:v.empId||'',by:S.uid,createdAt:Date.now()}).then(function(){return id;});
+      var en=v.empId?empLabel(v.empId):'';return setDoc('txns',id,{kind:'out',empName:en,no:nextNo(S.txns),amount:v.amount,method:v.method,date:v.date,category:v.category,fromCash:v.fromCash==='1',note:v.note||'',empId:v.empId||'',by:S.uid,createdAt:Date.now()}).then(function(){return id;});
     },
     after:function(id){openTxn(id);}
   });
@@ -1975,7 +1975,7 @@ function empLabel(id){var e=S.employees.find(function(x){return x.id===id;});ret
 function txnDesc(t){
   if(t.kind==='in'&&t.empId&&!t.customerId&&!t.supplierId)return 'إيداع/تسديد من الموظف: '+empLabel(t.empId);
   var d=txnDesc0(t);
-  return (t.kind==='out'&&t.empId&&isAdmin())?d+' — باسم الموظف '+empLabel(t.empId):d;
+  return (t.kind==='out'&&t.empId&&can('cash'))?d+' — باسم الموظف '+(t.empName||empLabel(t.empId)):d;
 }
 function txnDesc0(t){
   if(t.kind==='adj')return 'تسوية جرد'+(t.note&&t.note.indexOf('تسوية جرد — ')===0?' — '+t.note.slice(12):'');
@@ -1994,7 +1994,7 @@ function openTxn(id){
         :kv(inn?'الحساب (طريقة القبض)':'طريقة الدفع',esc(METHODS[t.method]||''))
           +(t.kind==='out'?kv('الصندوق',t.fromCash===false?'لم يُخصم من الصندوق':'خُصم من رصيد «'+(METHODS[acctOf(t.method)]||'')+'»'):'')
           +kv('البيان',esc(txnDesc(t)),true))
-    +(t.note?kv('ملاحظات',esc(t.note),true):'')+kv('سجّله',esc(empName(t.by)))+'</dl>';
+    +((t.kind==='out'&&t.empId&&can('cash'))?kv('باسم الموظف',esc(t.empName||empLabel(t.empId))):'')+(t.note?kv('ملاحظات',esc(t.note),true):'')+kv('سجّله',esc(empName(t.by)))+'</dl>';
   var text=(S.settings.agency||'')+'\nسند قبض رقم '+t.no+'\nالتاريخ: '+fdate(t.date)+'\nاستلمنا من: '+partyName(t)+'\nالمبلغ: '+mt(t.amount)+'\nالبيان: '+txnDesc(t);
   showDetail((inn?'سند قبض':(xf?'تحويل':(adj?'تسوية':'سند صرف')))+' <bdi class="n">#'+esc(t.no)+'</bdi>',body,
     (inn?'<button class="btn pri" data-act="rcpt-tx" data-id="'+id+'">سند للطباعة</button><a class="btn" target="_blank" rel="noopener" href="'+esc(waTo(partyPhone(t),text))+'">واتساب</a>':'')

@@ -9,7 +9,7 @@
     key: 'sb_publishable_sMWwxTFswhtcU3qHCmyikg_-SPz-jsM'
   };
   if (window.RH_CONFIG) { for (var ck in window.RH_CONFIG) CFG[ck] = window.RH_CONFIG[ck]; }
-  var APP_VERSION = '2.9 (ديسمبر 2026)';
+  var APP_VERSION = '2.10 (ديسمبر 2026)';
   var POLL_MS = 10000, OVERLAP = 100, BATCH_BYTES = 700000;
 
   /* ---------- helpers ---------- */
@@ -454,7 +454,7 @@
     idbClear().then(function () { DOCS.clear(); FILES.clear(); metaCache = {}; session = null; profile = null; showBlocked('هذا البريد غير مسجّل لدى الوكالة، أو أُزيلت صلاحيته. اطلب من المدير إضافته.'); });
   }
   /* خروج تلقائي بعد 20 دقيقة بلا استخدام: تُزال الجلسة فقط وتبقى البيانات والتعديلات المعلّقة محفوظة محلياً */
-  var IDLE_MS = 20 * 60 * 1000, IDLE_MSG = 'تم تسجيل خروجك تلقائياً لعدم استخدام التطبيق 20 دقيقة. سجّل الدخول من جديد.';
+  var IDLE_MS = 5 * 60 * 1000, IDLE_MSG = 'تم تسجيل خروجك تلقائياً لعدم استخدام التطبيق 5 دقائق. سجّل الدخول من جديد.', CLOSE_MSG = 'تم تسجيل خروجك عند إغلاق التطبيق. سجّل الدخول من جديد.';
   var lastAct = 0, lastSaved = 0, idling = false;
   function idleOut() {
     if (idling) return; idling = true;
@@ -462,6 +462,9 @@
     try { Promise.resolve(sync()).then(done, done); setTimeout(done, 6000); } catch (e) { done(); }
   }
   function startIdleWatch() {
+    /* إغلاق النافذة: نُعلّم وقت الإغلاق، وإن عاد المستخدم بعد أكثر من 20 ثانية (وليس تحديثاً للصفحة) نُخرجه */
+    window.addEventListener('pagehide', function (e) { try { if (!e.persisted) localStorage.setItem('rh_closed', String(Date.now())); } catch (x) {} });
+    window.addEventListener('pageshow', function () { try { localStorage.removeItem('rh_closed'); } catch (x) {} });
     function act() { lastAct = nowMs(); if (lastAct - lastSaved > 15000) { lastSaved = lastAct; metaSet('active', lastAct); } }
     ['pointerdown', 'keydown', 'touchstart', 'wheel', 'mousemove', 'scroll'].forEach(function (ev) { window.addEventListener(ev, act, { passive: true, capture: true }); });
     act();
@@ -901,6 +904,12 @@
         function go() {
           var synced = num(metaGet('cursor')) > 0 || !!metaGet('last');
           if (profile && synced) { enter(); sync(); } else firstSync();
+        }
+        var closedAt = 0; try { closedAt = Number(localStorage.getItem('rh_closed')) || 0; localStorage.removeItem('rh_closed'); } catch (x) {}
+        if (session && closedAt && Date.now() - closedAt > 20000) {
+          pendingErr = CLOSE_MSG;
+          saveSession(null).then(function () { loginResolve = go; showLogin(false); });
+          return;
         }
         var la = num(metaGet('active'));
         if (session && la && nowMs() - la > IDLE_MS) {
