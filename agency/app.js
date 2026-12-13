@@ -53,6 +53,7 @@ const STATUS = {
 };
 const stName = (s) => (STATUS[s] ? A(STATUS[s][0], STATUS[s][1]) : s);
 const stTag = (s) => `<span class="tag st-${esc(s)}">${esc(stName(s))}</span>`;
+const FIELD = { from: ['من', 'De'], to: ['إلى', 'À'], d1: ['الذهاب', 'Départ'], d2: ['العودة', 'Retour'], flex: ['مرونة التاريخ', 'Flexibilité'], adults: ['بالغون', 'Adultes'], kids: ['أطفال', 'Enfants'], bags: ['الأمتعة', 'Bagages'], budget: ['الميزانية', 'Budget'], city: ['المدينة', 'Ville'], in: ['الوصول', 'Arrivée'], out: ['المغادرة', 'Départ'], guests: ['الأشخاص', 'Personnes'], rooms: ['الغرف', 'Chambres'], level: ['المستوى', 'Catégorie'], country: ['البلد', 'Pays'], days: ['المدة', 'Durée'], data: ['الإنترنت', 'Données'], phone: ['الهاتف', 'Téléphone'], date: ['التاريخ', 'Date'], pax: ['عدد الأشخاص', 'Personnes'], time: ['الوقت', 'Horaire'], room: ['الغرفة', 'Chambre'], programTitle: ['البرنامج', 'Programme'], dates: ['التواريخ', 'Dates'] };
 const ROOMS = { quad: ['رباعية', 'Quadruple'], triple: ['ثلاثية', 'Triple'], double: ['ثنائية', 'Double'] };
 const room = (r) => (ROOMS[r] ? A(ROOMS[r][0], ROOMS[r][1]) : r);
 const priceTxt = (v) => (v ? fmt(v) + ' MRU' : A('السعر عند الطلب', 'Prix sur demande'));
@@ -478,7 +479,7 @@ function staffCard(r) {
 }
 function staffEdit(r) {
   const n = S.notes[r.id] || {}; const q = r.quote || {}; const d = r.data || {};
-  const raw = Object.entries(d).filter(([k]) => !['notes', 'docs', 'consent'].includes(k)).map(([k, v]) => `<div class="mut" style="font-size:12.5px"><b>${esc(k)}</b>: ${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</div>`).join('');
+  const raw = Object.entries(d).filter(([k, v]) => !['notes', 'docs', 'consent'].includes(k) && v !== '' && v != null).map(([k, v]) => `<div class="mut" style="font-size:12.5px"><b>${esc(FIELD[k] ? A(FIELD[k][0], FIELD[k][1]) : k)}</b>: ${esc(k === 'room' ? room(v) : typeof v === 'object' ? JSON.stringify(v) : v)}</div>`).join('');
   return `<div class="hr"></div>${raw}
   ${r.type === 'visa' ? `<div class="mut" style="margin-top:6px">${(d.docs || []).map((x) => (x.ok ? '✅ ' : '✖ ') + esc(x.d)).join('<br>')}</div>` : ''}
   <div class="files" id="files"><span class="mut">${A('ملفات العميل…', 'Fichiers…')}</span></div>
