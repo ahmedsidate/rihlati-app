@@ -1,6 +1,6 @@
 /* رحلتي — Service Worker: يخزّن الصفحة وملفاتها ليعمل التطبيق دون إنترنت.
    طلبات Supabase لا تُخزَّن هنا (تتولاها طبقة المزامنة داخل التطبيق). */
-const VERSION = 'rehlati-v26';
+const VERSION = 'rehlati-v27';
 const SHELL = ['./', './index.html', './shim.js', './guide.html', './logo.png', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
@@ -17,6 +17,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.hostname.endsWith('.supabase.co')) return;
   const sameOrigin = url.origin === self.location.origin;
+  if (sameOrigin && url.pathname.includes('/agency/')) return; // تطبيق العملاء له Service Worker خاص به
   const fonts = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
   if (!sameOrigin && !fonts) return;
 
