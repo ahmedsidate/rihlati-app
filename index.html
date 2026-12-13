@@ -1750,9 +1750,12 @@ function openBooking(id){
   var paid=PAID[id]||0,due=num(b.price)-paid;
   var canEd=isAdmin()||(b.by&&b.by===S.uid);
   var text=(S.settings.agency||'')+'\nحجز رقم '+b.no+'\nالعميل: '+custName(b.customerId)+'\nالخدمة: '+(TYPES[b.type]||'')+(b.title?' — '+b.title:'')+'\nتاريخ السفر: '+fdate(b.travelDate)+'\nالسعر: '+mt(b.price)+'\nالمدفوع: '+mt(paid)+'\nالمتبقي: '+mt(Math.max(0,due));
-  showDetail('حجز <bdi class="n">#'+esc(b.no)+'</bdi>',bookingDoc(b),
+  var chH=Array.isArray(b.changes)&&b.changes.length?'<h4 style="margin-top:12px">سجل تغيير التذكرة ('+b.changes.length+')</h4><div class="rows">'+b.changes.slice().reverse().map(chgRow).join('')+'</div>':'';
+  var chOf=b.changeOf&&IDX.bk.get(b.changeOf)?'<p style="margin-top:10px">رسوم تغيير على <a href="#" data-act="bk" data-id="'+b.changeOf+'" style="color:var(--brand)">الحجز #'+esc(IDX.bk.get(b.changeOf).no)+'</a></p>':'';
+  showDetail('حجز <bdi class="n">#'+esc(b.no)+'</bdi>',bookingDoc(b)+chOf+chH,
     '<button class="btn pri wr" data-act="pay-bk" data-id="'+id+'">تسجيل دفعة</button><button class="btn" data-act="inv-bk" data-id="'+id+'">فاتورة</button>'
     +(canEd?'<button class="btn wr" data-act="edit-bk" data-id="'+id+'">تعديل</button>':'')
+    +(live(b)&&b.type==='flight'&&!b.changeOf&&!S.readonly?'<button class="btn wr" data-act="bk-change" data-id="'+id+'">تغيير التذكرة</button>':'')
     +(canEd&&live(b)&&due>0.005?'<button class="btn wr" data-act="plan-bk" data-id="'+id+'">'+(Array.isArray(b.plan)&&b.plan.length?'تعديل الأقساط':'جدولة أقساط')+'</button>':'')
     +(canEd&&Array.isArray(b.plan)&&b.plan.length?'<button class="btn wr" data-act="unplan-bk" data-id="'+id+'">إلغاء الأقساط</button>':'')
     +'<a class="btn" target="_blank" rel="noopener" href="'+waLink(text)+'">مشاركة عبر واتساب</a><button class="btn" data-act="wa-tpl" data-id="'+id+'">رسائل جاهزة</button>'
@@ -2835,6 +2838,71 @@ function saveBspConfirm(){
   Promise.all(ids.map(function(i){var k=IDX.tk.get(i);return setDoc('tickets',i,Object.assign({},stripId(k),{bsp:'billed',billedAt:date,ticketNo:nums[i]}));}))
     .then(function(){closeModal();toast('دخلت '+ids.length+' تذكرة حساب الوكالة');},function(e){if(btn)btn.disabled=false;err.textContent=errMsg(e);});
 }
+/* تغيير التذكرة بعد إصدارها: رقم جديد وتواريخ جديدة، ورسوم التغيير وفرق السعر تُسجَّل
+   كحجز مستقل على العميل (يظهر في فاتورته وحسابه)، وتكلفتها تُرحَّل لحساب الوكالة المصدرة كتذكرة «قيد الفوترة». */
+function chgRow(h){
+  var dt=(h.dep!==h.oldDep?'الذهاب '+fdate(h.oldDep)+' ← '+fdate(h.dep):'')+(h.ret!==h.oldRet?(h.dep!==h.oldDep?' · ':'')+'العودة '+fdate(h.oldRet)+' ← '+fdate(h.ret):'');
+  return '<div class="row" style="cursor:default"><span class="r1"><b>تغيير — '+esc(fdate(h.date))+'</b><small><bdi class="n">'+esc((h.oldNo||'—')+' ← '+(h.no||'—'))+'</bdi>'+(dt?' · '+esc(dt):'')+(h.note?' · '+esc(h.note):'')+'</small></span><span class="r2">'+(num(h.fee)+num(h.diff)?'رسوم '+m(num(h.fee)+num(h.diff)):'بلا رسوم')+(h.price?'<small>على العميل '+m(h.price)+'</small>':'')+'</span></div>';
+}
+function openChangeForm(kind,id){
+  var b=null,k=null;
+  if(kind==='bk'){b=IDX.bk.get(id);k=b&&b.tkId?IDX.tk.get(b.tkId):null;}
+  else{k=IDX.tk.get(id);var lb=k&&k.bookingId?IDX.bk.get(k.bookingId):null;if(lb&&lb.tkId===k.id)b=lb;}
+  if(!b&&!k)return;
+  var cur=S.settings.currency||'',src=k||{};
+  var who=(b&&b.passenger)||src.passenger||(b?custName(b.customerId):'');
+  var oldNo=(k&&k.ticketNo)||(b&&b.ticketNo)||'',route=(b&&b.title)||src.route||'';
+  var supId=(k&&k.supplierId)||(b&&b.supplierId)||'',su=supId?IDX.su.get(supId):null;
+  var fields=[
+    {k:'ticketNo',label:'رقم التذكرة الجديد',req:true,full:true,ph:'157-1234567890',hint:oldNo?'الرقم الحالي: '+oldNo:''},
+    {k:'travelDate',label:'تاريخ الذهاب الجديد',type:'date'},
+    {k:'returnDate',label:'تاريخ العودة الجديد (إن وُجد)',type:'date'},
+    {k:'fee',label:'رسوم التغيير ('+cur+')',type:'money',ph:'0',hint:su?'تُرحَّل لحساب «'+su.name+'»':'تكلفة على الوكالة'},
+    {k:'diff',label:'فرق السعر ('+cur+')',type:'money',ph:'0',hint:'إن كانت التذكرة الجديدة أغلى'}
+  ];
+  if(b)fields.push({k:'price',label:'المبلغ على العميل ('+cur+')',type:'money',full:true,hint:'= الرسوم + فرق السعر تلقائياً، ويمكنك إضافة رسوم خدمة الوكالة. يُسجَّل حجزاً على «'+custName(b.customerId)+'» ويظهر في فاتورته.'});
+  fields.push({k:'date',label:'تاريخ التغيير',type:'date',req:true});
+  fields.push({k:'note',label:'سبب التغيير',full:true,ph:'مثال: تأجيل موعد السفر'});
+  openForm({
+    title:'تغيير التذكرة — '+who,submit:'حفظ التغيير',done:'تم تسجيل التغيير',
+    values:{ticketNo:'',travelDate:(b&&b.travelDate)||src.travelDate||'',returnDate:(b&&b.returnDate)||src.returnDate||'',fee:'',diff:'',price:'',date:todayStr(),note:''},
+    fields:fields,
+    onChange:function(api,k2){
+      if((k2==='fee'||k2==='diff')&&api.has('price')&&!api.dirty.price){var t=num(api.get('fee'))+num(api.get('diff'));api.set('price',t?Math.round(t*100)/100:'');}
+    },
+    onSubmit:function(v){
+      if(v.ticketNo===oldNo)throw userErr('اكتب رقم التذكرة الجديد.');
+      if(v.returnDate&&v.travelDate&&v.returnDate<v.travelDate)throw userErr('تاريخ العودة قبل تاريخ الذهاب.');
+      var cost=Math.round((num(v.fee)+num(v.diff))*100)/100,price=b?num(v.price):0;
+      var hist={type:'change',date:v.date,oldNo:oldNo,no:v.ticketNo,oldDep:(b&&b.travelDate)||src.travelDate||'',oldRet:(b&&b.returnDate)||src.returnDate||'',dep:v.travelDate||'',ret:v.returnDate||'',fee:num(v.fee),diff:num(v.diff),price:price,note:v.note||'',by:S.uid};
+      var p=Promise.resolve();
+      if(k){
+        var kd=Object.assign({},stripId(k),{ticketNo:v.ticketNo,travelDate:v.travelDate||'',returnDate:v.returnDate||''});
+        kd.reissues=(Array.isArray(k.reissues)?k.reissues.slice():[]).concat([hist]).slice(-60);
+        p=p.then(function(){return setDoc('tickets',k.id,kd);});
+      }
+      if(b){
+        var bd=Object.assign({},stripId(b),{ticketNo:v.ticketNo,travelDate:v.travelDate||'',returnDate:v.returnDate||''});
+        bd.changes=(Array.isArray(b.changes)?b.changes.slice():[]).concat([hist]).slice(-60);
+        p=p.then(function(){return setDoc('bookings',b.id,bd);});
+      }
+      var res={bid:b?b.id:'',kid:k?k.id:''};
+      if(b&&(price>0||cost>0)){
+        p=p.then(function(){
+          var nb=nid(),d={no:nextNo(S.bookings),by:S.uid,createdAt:Date.now(),customerId:b.customerId,type:'flight',title:'تغيير تذكرة'+(route?' — '+route:''),passenger:b.passenger||'',ticketNo:v.ticketNo,ref:b.ref||'',date:v.date,travelDate:'',returnDate:'',pax:1,price:price,cost:cost,supplierId:cost>0?supId:'',status:'confirmed',note:(v.note?v.note+' — ':'')+'تغيير الحجز #'+b.no+(oldNo?' (التذكرة '+oldNo+')':''),changeOf:b.id};
+          return syncFlightTicket(nb,d).then(function(tk){d.tkId=tk||'';return setDoc('bookings',nb,d);}).then(function(){res.fee=nb;});
+        });
+      }else if(!b&&k&&cost>0){
+        p=p.then(function(){
+          var nk=nid(),pend=k.dir!=='in';
+          return setDoc('tickets',nk,{by:S.uid,createdAt:Date.now(),passenger:k.passenger||'',pnr:k.pnr||'',ticketNo:v.ticketNo,airline:k.airline||'',route:'تغيير تذكرة'+(k.route?' — '+k.route:''),date:v.date,supplierId:k.supplierId,dir:k.dir==='in'?'in':'out',refund:false,fare:cost,commission:0,bsp:pend?'pending':'billed',note:(v.note||'')+(oldNo?' — بدل التذكرة '+oldNo:''),changeOf:k.id}).then(function(){res.fee=nk;});
+        });
+      }
+      return p.then(function(){return res;});
+    },
+    after:function(r){if(r.fee&&b)openBooking(r.fee);else if(b)openBooking(b.id);else openTicket(r.kid);}
+  });
+}
 function openReissueForm(id){
   var k=IDX.tk.get(id);if(!k)return;
   var fx=k.fx,cur=S.settings.currency||'';
@@ -3084,13 +3152,14 @@ function openTicket(id){
     +kv(k.refund?'المبلغ المسترد (يُخصم من حساب الوكالة)':'سعر التذكرة',k.refund?'<span class="neg">'+m(-num(k.fare))+'</span>':m(k.fare))
     +admRows
     +kv('سجّلها',esc(empName(k.by)))+(k.note?kv('ملاحظات',esc(k.note),true):'')+'</dl>'
-    +(Array.isArray(k.reissues)&&k.reissues.length?'<h4>سجل إعادة الإصدار ('+k.reissues.length+')</h4><div class="rows">'+k.reissues.slice().reverse().map(function(h){return '<div class="row" style="cursor:default"><span class="r1"><b>'+esc(fdate(h.date))+'</b><small>'+esc((h.oldNo||'—')+' ← '+(h.no||'—'))+(h.note?' · '+esc(h.note):'')+'</small></span><span class="r2">'+m(h.oldFare)+' ← '+m(h.fare)+'</span></div>';}).join('')+'</div>':'')
+    +(Array.isArray(k.reissues)&&k.reissues.length?'<h4>سجل التغيير وإعادة الإصدار ('+k.reissues.length+')</h4><div class="rows">'+k.reissues.slice().reverse().map(function(h){if(h.type==='change')return chgRow(h);return '<div class="row" style="cursor:default"><span class="r1"><b>'+esc(fdate(h.date))+'</b><small>'+esc((h.oldNo||'—')+' ← '+(h.no||'—'))+(h.note?' · '+esc(h.note):'')+'</small></span><span class="r2">'+m(h.oldFare)+' ← '+m(h.fare)+'</span></div>';}).join('')+'</div>':'')
 ;
   var canEd=adm||!S.readonly;
   showDetail(esc(k.passenger),body,
     (adm&&k.bsp==='pending'&&!k.refund?'<button class="btn pri wr" data-act="bsp-ok" data-id="'+id+'">تأكيد الفوترة</button>':'')
     +(k.bsp==='pending'&&!k.refund?'<button class="btn wr" data-act="tk-reissue" data-id="'+id+'">إعادة إصدار</button>':'')
     +(adm?'<button class="btn pri wr" data-act="'+(ti?'rcv-su':'pay-su')+'" data-id="'+esc(k.supplierId)+'">'+(ti?'قبض من الوكالة':'دفع للوكالة')+'</button><button class="btn" data-act="su" data-id="'+esc(k.supplierId)+'">حساب الوكالة</button>':'')
+    +(!k.refund&&!RFD[id]&&!S.readonly?'<button class="btn wr" data-act="tk-change" data-id="'+id+'">تغيير التذكرة</button>':'')
     +(adm&&!k.refund&&!RFD[id]?'<button class="btn wr" data-act="refund-tk" data-id="'+id+'">استرجاع التذكرة</button>':'')
     +(canEd?'<button class="btn wr" data-act="edit-tk" data-id="'+id+'">تعديل</button>':'')
     +(adm?'<span class="sp"></span><button class="btn danger wr" data-act="del-tk" data-id="'+id+'">حذف</button>':''));
@@ -5010,6 +5079,8 @@ var ACT={
   'bn-save':function(){saveBspConfirm();},
   'bsp-ok-ag':function(id){openBspConfirm(pendingTickets().filter(function(k){return k.supplierId===id;}).map(function(k){return k.id;}));},
   'tk-reissue':function(id){closeModal();openReissueForm(id);},
+  'tk-change':function(id){closeModal();openChangeForm('tk',id);},
+  'bk-change':function(id){closeModal();openChangeForm('bk',id);},
   'go-bsp':function(id){S.f.bs.ag=id||'all';go('bsp');},
   'go-rm':function(id){S.f.rm.kind=id||'all';S.f.rm.st='todo';go('reminders');},
   'go-pg':function(id){S.f.pg.pr=(id&&id!=='all')?id:'all';S.f.pg.st='docs';go('pilgrims');},
