@@ -1560,18 +1560,23 @@ function goalCard(sm){
   return '<section class="card" style="margin-bottom:14px"><h3>أهداف هذا الشهر <small style="color:var(--muted);font-weight:400">— بقي '+left+' يوماً</small></h3>'+(gs>0?row('المبيعات',sm.sales,gs):'')+(gp>0?row('الربح',sm.profit,gp):'')+'</section>';
 }
 /* الرحلات القادمة مجمّعة (تاريخ السفر + الوجهة) مع عدد المسافرين */
+function tkLinked(k){var b=k.bookingId&&IDX.bk.get(k.bookingId);return !!(b&&b.tkId===k.id);}
 function upcomingTrips(days){
   var t=todayStr(),to=addDays(t,days),g={};
   function add(date,label,n,name){
     var key=date+'|'+label,r=g[key]||(g[key]={date:date,label:label,pax:0,names:[]});r.pax+=n;if(name)r.names.push(name);
   }
+  function inW(d){return d&&d>=t&&d<=to;}
   S.bookings.forEach(function(b){
-    if(!live(b)||!b.travelDate||b.travelDate<t||b.travelDate>to)return;
-    add(b.travelDate,(b.title||TYPES[b.type]||'رحلة'),Math.max(1,num(b.pax)),b.passenger||custName(b.customerId));
+    if(!live(b))return;
+    var lb=b.title||TYPES[b.type]||'رحلة',n=Math.max(1,num(b.pax)),nm=b.passenger||custName(b.customerId);
+    if(inW(b.travelDate))add(b.travelDate,lb,n,nm);
+    if(inW(b.returnDate))add(b.returnDate,'عودة: '+lb,n,nm);
   });
   S.tickets.forEach(function(k){
-    if(k.refund||RFD[k.id]||!k.travelDate||k.travelDate<t||k.travelDate>to)return;
-    add(k.travelDate,(k.route||'تذكرة'),1,k.passenger);
+    if(k.refund||RFD[k.id]||tkLinked(k))return;
+    if(inW(k.travelDate))add(k.travelDate,(k.route||'تذكرة'),1,k.passenger);
+    if(inW(k.returnDate))add(k.returnDate,'عودة: '+(k.route||'تذكرة'),1,k.passenger);
   });
   return Object.keys(g).map(function(x){return g[x];}).sort(function(a,b){return a.date.localeCompare(b.date)||a.label.localeCompare(b.label,'ar');});
 }
@@ -1708,7 +1713,7 @@ function bookingDoc(b){
   var pr=IDX.pr.get(b.programId),su=IDX.su.get(b.supplierId);
   var body='<dl class="kvs">'+kv('العميل','<a href="#" data-act="cu" data-id="'+esc(b.customerId)+'" style="color:var(--brand)">'+esc(c?c.name:'محذوف')+'</a>')
     +kv('الحالة',stPill(b.status))+kv('الخدمة',esc(TYPES[b.type]||''))+kv('تاريخ الحجز',esc(fdate(b.date)))
-    +kv('الوصف / الوجهة',esc(b.title),true)+kv('تاريخ السفر',esc(fdate(b.travelDate)))+kv('عدد المسافرين',esc(b.pax||1))
+    +kv('الوصف / الوجهة',esc(b.title),true)+kv('تاريخ السفر',esc(fdate(b.travelDate)))+(b.returnDate?kv('تاريخ العودة',esc(fdate(b.returnDate))):'')+kv('عدد المسافرين',esc(b.pax||1))
     +(b.passenger?kv('اسم الراكب',esc(b.passenger)):'')+(b.ticketNo?kv('رقم التذكرة','<bdi class="n">'+esc(b.ticketNo)+'</bdi>'):'')+(b.ref?kv('رقم الحجز (PNR)','<bdi class="n">'+esc(b.ref)+'</bdi>'):'')+(pr?kv('البرنامج',esc(pr.name)):'')
     +kv('سعر البيع',m(b.price))+kv('المدفوع',m(paid))+kv('المتبقي',live(b)?(due<=0.005?pill('مسدّد','good'):'<span class="neg">'+m(due)+'</span>'):'—')
     +(adm?kv('التكلفة',m(b.cost))+kv('الربح',m(num(b.price)-num(b.cost)))+(su?kv('المورد',esc(su.name)):''):'')+(b.buyerAgencyId&&IDX.su.get(b.buyerAgencyId)?kv('وكالة مشترية (بسعر البيع)',esc(IDX.su.get(b.buyerAgencyId).name)):'')
@@ -1760,7 +1765,7 @@ function syncFlightTicket(bid,d){
     if(ex&&adm&&ex.bsp==='pending'&&!ex.refund){d.tkId='';return delDoc('tickets',ex.id).then(function(){return '';});}
     return Promise.resolve(d.tkId||'');
   }
-  var info={passenger:d.passenger||'',ticketNo:d.ticketNo||'',pnr:d.ref||'',route:d.title||'',travelDate:d.travelDate||''};
+  var info={passenger:d.passenger||'',ticketNo:d.ticketNo||'',pnr:d.ref||'',route:d.title||'',travelDate:d.travelDate||'',returnDate:d.returnDate||''};
   if(ex){
     var nd=Object.assign({},stripId(ex),info);
     if(ex.bsp==='pending'){nd.supplierId=d.supplierId;nd.fare=num(d.cost);nd.date=d.date;}
@@ -1770,7 +1775,9 @@ function syncFlightTicket(bid,d){
   var doc=Object.assign({by:S.uid,createdAt:Date.now(),bookingId:bid,airline:'',date:d.date,supplierId:d.supplierId,dir:'out',refund:false,fare:num(d.cost),commission:0,note:'',bsp:'pending'},info);
   return setDoc('tickets',id,doc).then(function(){return id;});
 }
+var PPSCAN=null;
 function openBookingForm(id,pre){
+  PPSCAN=null;
   var old=id?IDX.bk.get(id):null,adm=isAdmin();
   var v=old?Object.assign({},old):Object.assign({date:todayStr(),pax:1,status:'pending',type:'flight'},pre||{});
   var custOpts=[['','اختر العميل…'],['__new','+ عميل جديد']].concat(S.customers.slice().sort(function(a,b){return a.name.localeCompare(b.name,'ar');}).map(function(c){return [c.id,c.name+(c.kind==='org'?' (مؤسسة)':'')+(c.phone?' — '+c.phone:'')];}));
@@ -1790,7 +1797,8 @@ function openBookingForm(id,pre){
     {k:'ticketNo',label:'رقم التذكرة',ph:'اختياري'},
     {k:'ref',label:'رقم الحجز (PNR)',ph:'اختياري'},
     {k:'date',label:'تاريخ الحجز',type:'date',req:true},
-    {k:'travelDate',label:'تاريخ السفر',type:'date'},
+    {k:'travelDate',label:'تاريخ السفر (الذهاب)',type:'date'},
+    {k:'returnDate',label:'تاريخ العودة (إن وُجد)',type:'date'},
     {k:'pax',label:'عدد المسافرين',type:'money',def:1,positive:true,req:true},
     {k:'price',label:'سعر البيع',type:'money',req:true,positive:true}
   ];
@@ -1801,6 +1809,16 @@ function openBookingForm(id,pre){
   fields.push({k:'note',label:'ملاحظات',type:'textarea',full:true});
   openForm({
     title:old?'تعديل الحجز #'+old.no:'حجز جديد',fields:fields,values:v,dirty:old?{price:true,cost:true}:{},
+    scan:function(api,r){
+      PPSCAN=r;
+      var nm=r.fullName||'';
+      if(nm&&!api.get('passenger').trim())api.set('passenger',nm);
+      var cid=api.get('customerId');
+      if(!cid){
+        var hit=r.passport?S.customers.filter(function(c){return c.passport&&c.passport.toUpperCase()===r.passport;})[0]:null;
+        if(hit)api.set('customerId',hit.id);else{api.set('customerId','__new');if(nm)api.set('newName',nm);}
+      }else if(cid==='__new'&&nm&&!api.get('newName').trim())api.set('newName',nm);
+    },
     onChange:function(api,k){
       if(k==='programId'||k==='pax'||k==='type'){
         var pr=IDX.pr.get(api.get('programId'));
@@ -1812,10 +1830,14 @@ function openBookingForm(id,pre){
       }
     },
     onSubmit:function(vals){
-      var p=Promise.resolve(vals.customerId);
+      if(vals.returnDate&&vals.travelDate&&vals.returnDate<vals.travelDate)throw userErr('تاريخ العودة قبل تاريخ الذهاب.');
+      var p=Promise.resolve(vals.customerId),ps=PPSCAN;PPSCAN=null;
       if(vals.customerId==='__new'){
         var cid=nid();
-        p=setDoc('customers',cid,{name:vals.newName,kind:vals.newKind==='org'?'org':'person',phone:vals.newPhone||'',passport:'',passportExp:'',note:'',by:S.uid,createdAt:Date.now()}).then(function(){return cid;});
+        p=setDoc('customers',cid,{name:vals.newName,kind:vals.newKind==='org'?'org':'person',phone:vals.newPhone||'',passport:ps&&ps.passport||'',passportExp:ps&&ps.expiry||'',note:'',by:S.uid,createdAt:Date.now()}).then(function(){return cid;});
+      }else if(ps&&ps.passport){
+        var oc=IDX.cu.get(vals.customerId);
+        if(oc&&oc.kind!=='org'&&!oc.passport)p=setDoc('customers',oc.id,Object.assign({},stripId(oc),{passport:ps.passport,passportExp:ps.expiry||oc.passportExp||''})).then(function(){return oc.id;},function(){return oc.id;});
       }
       return p.then(function(cid){
         var d=Object.assign({},old?stripId(old):{no:nextNo(S.bookings),by:S.uid,createdAt:Date.now()},vals,{customerId:cid});
@@ -2952,7 +2974,9 @@ function openTicketForm(id,agencyId,pre){
     {k:'airline',label:'شركة الخطوط',req:true,ph:'مثال: الخطوط الملكية المغربية'},
     {k:'route',label:'الوجهة',req:true,ph:'مثال: نواكشوط – باريس'},
     {k:'date',label:'التاريخ',type:'date',req:true},
-    {k:'travelDate',label:'تاريخ السفر',type:'date'},
+    {k:'travelDate',label:'تاريخ الذهاب',type:'date'},
+    {k:'returnDate',label:'تاريخ العودة (إن وُجد)',type:'date'},
+    {k:'phone',label:'هاتف الراكب (للتذكير)',type:'tel',ph:'اختياري'},
     {k:'supplierId',label:'الوكالة',type:'select',options:agOpts,req:true,full:true},
     {k:'newAgency',label:'اسم الوكالة الجديدة',req:true,full:true,showIf:{k:'supplierId',v:'__new'}},
     {k:'bsp',label:'حالة الفوترة في BSP',type:'select',options:[['pending','قيد الفوترة — لم تُفوتَر بعد (تدخل الرصيد مؤقتاً بقيمتها الحالية)'],['billed','مفوترة — تدخل حساب الوكالة']],full:true,showIf:{k:'refund',v:''},hint:'التذاكر التي ما زالت تُعاد وتُعدَّل تبقى «قيد الفوترة» وتظهر في صفحة خاصة، وعند تأكيد فوترتها تدخل حساب الوكالة.'},
@@ -2970,7 +2994,7 @@ function openTicketForm(id,agencyId,pre){
   if(!adm)fields=fields.filter(function(f){return f.k!=='bsp';});
   var empEdit=!adm&&old&&!old.refund;
   if(empEdit){
-    var okF=['passenger','pnr','ticketNo','airline','route','travelDate'];
+    var okF=['passenger','pnr','ticketNo','airline','route','travelDate','returnDate','phone'];
     fields=fields.filter(function(f){return okF.indexOf(f.k)>=0;}).map(function(f){var o=Object.assign({},f);delete o.showIf;return o;});
     if(fields[0])fields[0].hint='يمكنك تعديل هذه البيانات فقط. السعر والعمولة والوكالة والتاريخ والفوترة والحذف للمدير فقط.';
   }
@@ -2990,9 +3014,11 @@ function openTicketForm(id,agencyId,pre){
     },
     onSubmit:function(v){
       if(empEdit){
-        var dd=Object.assign({},stripId(old));['passenger','pnr','ticketNo','airline','route','travelDate','note'].forEach(function(k){if(v[k]!==undefined)dd[k]=v[k];});
+        var dd=Object.assign({},stripId(old));if(v.returnDate&&v.travelDate&&v.returnDate<v.travelDate)throw userErr('تاريخ العودة قبل تاريخ الذهاب.');
+        ['passenger','pnr','ticketNo','airline','route','travelDate','returnDate','phone','note'].forEach(function(k){if(v[k]!==undefined)dd[k]=v[k];});
         return setDoc('tickets',old.id,dd).then(function(){return old.id;});
       }
+      if(v.returnDate&&v.travelDate&&v.returnDate<v.travelDate)throw userErr('تاريخ العودة قبل تاريخ الذهاب.');
       var isRef=v.refund!==undefined?v.refund==='1':!!(old&&old.refund);
       var p=Promise.resolve(v.supplierId);
       if(v.supplierId==='__new'){
@@ -3050,7 +3076,7 @@ function openTicket(id){
   }
   var body='<dl class="kvs">'+kv('العملية',(k.refund?pill('استرجاع تذكرة','warn'):pill('إصدار','info'))+' '+pill(ti?'قُطعت عندنا':'قُطعت عند الوكالة',''))+kv('الراكب',esc(k.passenger))
     +kv('رقم الحجز (PNR)',k.pnr?'<bdi class="n">'+esc(k.pnr)+'</bdi>':'')+kv('رقم التذكرة',k.ticketNo?'<bdi class="n">'+esc(k.ticketNo)+'</bdi>':'')
-    +kv('شركة الخطوط',esc(k.airline))+kv('الوجهة',esc(k.route))+kv('التاريخ',esc(fdate(k.date)))+kv('تاريخ السفر',esc(fdate(k.travelDate)))
+    +kv('شركة الخطوط',esc(k.airline))+kv('الوجهة',esc(k.route))+kv('التاريخ',esc(fdate(k.date)))+kv('تاريخ الذهاب',esc(fdate(k.travelDate)))+(k.returnDate?kv('تاريخ العودة',esc(fdate(k.returnDate))):'')+(k.phone?kv('هاتف الراكب','<bdi class="n">'+esc(k.phone)+'</bdi>'):'')
     +kv('الوكالة',esc(su?su.name:'محذوفة'),true)
     +(k.refund?'':kv('حالة الفوترة',tkPending(k)?pill('قيد الفوترة في BSP — محتسبة في الحساب بقيمتها الحالية حتى تُثبَّت','warn'):pill('مفوترة'+(k.billedAt?' بتاريخ '+fdate(k.billedAt):''),'good'),true))
     +(k.fx?kv('بالعملة الأجنبية',esc(NF.format(num(k.fx.fare))+' '+k.fx.cur+(num(k.fx.commission)?' + عمولة '+NF.format(num(k.fx.commission)):'')+' × '+k.fx.rate),true):'')
@@ -4216,7 +4242,7 @@ function deletePgFiles(p){
 
 /* ---------- reminders center ---------- */
 var PG_DOCS_FR={passport:'copie du passeport',photo:"photos d'identité",vacc:'certificat de vaccination',visa:'visa',ticket:"billet d'avion",contract:'contrat signé',mahram:'document du mahram'};
-var RM_KIND={pass:['تجديد الجواز','bad'],trip:['موعد الرحلة','info'],docs:['وثائق ناقصة','warn'],inst:['قسط مستحق','warn'],due:['مبلغ متبقٍ','warn']};
+var RM_KIND={pass:['تجديد الجواز','bad'],trip:['موعد الرحلة','info'],flt:['موعد الذهاب','info'],ret:['موعد العودة','info'],docs:['وثائق ناقصة','warn'],inst:['قسط مستحق','warn'],due:['مبلغ متبقٍ','warn']};
 function rmKey(a){return a.join('_').replace(/[^A-Za-z0-9_\-]/g,'-').slice(0,120);}
 function daysTo(s){return Math.round((new Date(s+'T00:00:00')-new Date(todayStr()+'T00:00:00'))/864e5);}
 function rmAgency(fr){var s=S.settings;return fr?(s.agencyFr||s.agency||''):(s.agency||'');}
@@ -4287,6 +4313,29 @@ function rmItems(){
         return 'السلام عليكم '+(c.name||'')+'،\nتذكير بالمبلغ المتبقي على حجزكم رقم '+b.no+' لدى '+ag+': '+mt(due)+'.\nشكراً لكم.';
       }});
   });
+  function flt(src,id,who,phone,lang,route,dep,ret,pnr){
+    [['flt',dep],['ret',ret]].forEach(function(x){
+      var kd=x[0],d=x[1];if(!d||d<t||d>addDays(t,kd==='ret'?3:14))return;
+      var tier=d<=addDays(t,3)?3:14;
+      out.push({key:rmKey([kd,id,d,tier]),kind:kd,bid:src==='bk'?id:'',who:who||'مسافر',phone:phone||'',lang:lang,pri:tier===3?1:2,date:d,
+        info:(route?route+' — ':'')+(kd==='ret'?'العودة ':'الذهاب ')+fdate(d)+' ('+inDays(d)+')'+(pnr?' — PNR '+pnr:''),
+        msg:function(fr){
+          var ag=rmAgency(fr),n=daysTo(d),r=kd==='ret';
+          if(fr){DL='fr';var w=n<=0?"aujourd'hui":(n===1?'demain':'dans '+n+' jours');var m='Bonjour '+(who||'')+',\nRappel de votre vol '+(r?'retour':'aller')+(route?' ('+route+')':'')+' le '+dtl(d)+' ('+w+').'+(pnr?'\nRéférence : '+pnr:'')+'\nMerci de vérifier vos documents et de vous présenter à l\'aéroport 3 heures avant le départ.\n'+ag;DL='ar';return m;}
+          return 'السلام عليكم '+(who||'')+'،\nتذكير بموعد رحلة '+(r?'العودة':'الذهاب')+(route?' ('+route+')':'')+' بتاريخ '+fdate(d)+' ('+inDays(d)+').'+(pnr?'\nرقم الحجز: '+pnr:'')+'\nنرجو التأكد من الوثائق والحضور إلى المطار قبل 3 ساعات من الإقلاع.\n'+ag;
+        }});
+    });
+  }
+  S.bookings.forEach(function(b){
+    if(!live(b)||(!b.travelDate&&!b.returnDate))return;
+    if(S.pilgrims.some(function(p){return p.bookingId===b.id&&p.state!=='cancel';}))return;
+    var c=IDX.cu.get(b.customerId)||{};
+    flt('bk',b.id,b.passenger||c.name,c.phone,c.lang||S.settings.docLang||'ar',b.title||TYPES[b.type]||'',b.travelDate,b.returnDate,b.ref);
+  });
+  S.tickets.forEach(function(k){
+    if(k.refund||RFD[k.id]||tkLinked(k)||(!k.travelDate&&!k.returnDate))return;
+    flt('tk',k.id,k.passenger,k.phone,S.settings.docLang||'ar',k.route||'',k.travelDate,k.returnDate,k.pnr);
+  });
   var sent={};S.reminders.forEach(function(r){sent[r.id]=r;});
   out.forEach(function(x){x.sent=sent[x.key]||null;});
   return out.sort(function(a,b){return a.pri-b.pri||(a.date||'').localeCompare(b.date||'');});
@@ -4312,7 +4361,7 @@ function listReminders(){
 }
 function viewReminders(){
   var f=S.f.rm,all=rmItems(),todo=all.filter(function(x){return !x.sent;}).length;
-  var kinds=[['all','الكل'],['pass','الجوازات'],['trip','الرحلات'],['docs','الوثائق'],['due','المبالغ'],['inst','الأقساط']];
+  var kinds=[['all','الكل'],['pass','الجوازات'],['trip','الرحلات'],['flt','الذهاب'],['ret','العودة'],['docs','الوثائق'],['due','المبالغ'],['inst','الأقساط']];
   return head('التذكيرات','')
     +tripsCard(30,'الرحلات القادمة (30 يوماً) وعدد المسافرين')+'<div style="height:12px"></div>'
     +'<p style="color:var(--muted);margin:-4px 0 12px">يحسب التطبيق تلقائياً من تحتاج تذكيراً. اضغط «إرسال واتساب» فتُفتح المحادثة والرسالة جاهزة، وتُسجَّل كمُرسَلة. <b>'+todo+'</b> تذكير معلّق.</p>'
