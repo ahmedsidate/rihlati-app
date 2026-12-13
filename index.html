@@ -98,6 +98,7 @@ input[type="search"]{min-width:0}
 .pill.info{background:var(--brand-soft);color:var(--brand)}
 .neg{color:var(--bad);font-weight:600}
 .pos{color:var(--good);font-weight:600}
+.isc .up{color:var(--good)}.isc .dn{color:var(--bad)}.isc .neu{color:var(--muted)}
 
 /* dashboard */
 .quick{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
@@ -1240,7 +1241,7 @@ var S={db:null,user:null,dl:null,admin:false,preview:false,readonly:false,uid:nu
   names:{},ready:{},settings:{},hasSettings:false,settingsLoaded:false,
   customers:[],suppliers:[],programs:[],bookings:[],txns:[],tickets:[],pilgrims:[],recurring:[],closings:[],quotes:[],ledger:[],employees:[],reminders:[],audit:[],
   view:'home',sig:'',setupShown:false,rev:0,
-  f:{rm:{kind:'all',st:'todo',lang:'auto'},pg:{q:'',pr:'all',st:'all'},au:{q:'',coll:'all'},tk:{q:'',ag:'all',due:false,dir:'all'},bk:{q:'',status:'all',type:'all'},cu:{q:'',kind:'all'},cb:{kind:'all',period:'month'},rp:{period:'month',from:'',to:'',day:''},bs:{q:'',ag:'all'}}};
+  f:{rm:{kind:'all',st:'todo',lang:'auto'},pg:{q:'',pr:'all',st:'all'},au:{q:'',coll:'all'},tk:{q:'',ag:'all',due:false,dir:'all'},bk:{q:'',status:'all',type:'all'},cu:{q:'',kind:'all'},cb:{kind:'all',period:'month'},rp:{period:'month',from:'',to:'',day:'',ism:''},bs:{q:'',ag:'all'}}};
 var IDX={cu:new Map(),su:new Map(),pr:new Map(),bk:new Map(),tk:new Map(),pg:new Map()};
 var PAID={},CPAID={},SPAID={},CBILL={},SCOST={},PSEATS={},TPAID={},TREF={},SREF={},RFD={},ICHG={},IREF={},IPAID={},PEND={},LCR={},LDR={};
 function isAdmin(){return S.admin&&!S.preview;}
@@ -3280,6 +3281,13 @@ var DOC_CSS=`
 .doc-words div{font-weight:600;line-height:1.7}
 .doc.man{font-size:12.5px}.doc.man th,.doc.man td{padding:5px 7px}
 .doc small{display:block;color:#566C70;font-size:11.5px}
+.doc table.is{font-size:13px}
+.doc table.is th:nth-child(n+2),.doc table.is td:nth-child(n+2){text-align:end;white-space:nowrap}
+.doc table.is td.sec{background:#E7EEEE;font-weight:600;color:#0B5A61}
+.doc table.is td.ind{padding-inline-start:22px}
+.doc table.is tr.tot td{font-weight:700;border-top:2px solid #14262a}
+.doc table.is tr.net td{font-weight:700;font-size:15px;background:#F1F6F6}
+.doc .up{color:#16794A}.doc .dn{color:#B3261E}.doc .neu{color:#566C70}
 `;
 var FILE_CSS=`
 body{margin:0;padding:24px;background:#E9EFEF;font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif}
@@ -3366,6 +3374,78 @@ function manifestHtml(p){
     +'<div class="doc-sum"><div><span>عدد المسافرين</span><b>'+a.length+'</b></div><div><span>رجال / نساء</span><b>'+men+' / '+(a.length-men)+'</b></div></div>'
     +'<div class="doc-foot">'+esc(fdate(todayStr()))+'</div>';
 }
+/* ---------- income statement ---------- */
+function isRange(k){var p=k.split('-').map(Number);return [iso(new Date(p[0],p[1]-1,1)),iso(new Date(p[0],p[1],0))];}
+function isShift(k,n){var p=k.split('-').map(Number),d=new Date(p[0],p[1]-1+n,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');}
+function isMonthName(k){var p=k.split('-').map(Number);try{return new Date(p[0],p[1]-1,1).toLocaleDateString('ar-u-nu-latn',{month:'long',year:'numeric'});}catch(e){return k;}}
+function isCur(){return todayStr().slice(0,7);}
+function isData(k){
+  var ks=[k,isShift(k,-1),isShift(k,-12)];
+  return {keys:ks,s:ks.map(function(x){var r=isRange(x);return summary(r[0],r[1]);})};
+}
+function isChg(a,b,bad){
+  if(Math.abs(b)<0.005)return Math.abs(a)<0.005?'<span class="neu">—</span>':'<span class="neu">جديد</span>';
+  if(b<0||a<0){var bt=a>b;if(Math.abs(a-b)<0.005)return '<span class="neu">0%</span>';var gd=bad?!bt:bt;return '<span class="'+(gd?'up':'dn')+'">'+(gd?'تحسّن':'تراجع')+'</span>';}
+  var pc=(a-b)/Math.abs(b)*100,up=pc>=0,good=bad?!up:up;
+  if(Math.abs(pc)<0.5)return '<span class="neu">0%</span>';
+  return '<bdi class="n '+(good?'up':'dn')+'">'+(up?'▲ ':'▼ ')+Math.abs(Math.round(pc))+'%</bdi>';
+}
+function isRows(d){
+  var S0=d.s,rows=[];
+  function row(label,fn,o){o=o||{};var v=S0.map(fn);rows.push({l:label,v:v,cls:o.cls||'',bad:!!o.bad,sec:false});}
+  function sec(label){rows.push({l:label,sec:true});}
+  var types=Object.keys(TYPES).filter(function(t){return S0.some(function(x){return x.byType[t]&&(x.byType[t].sales||x.byType[t].cost);});});
+  Object.keys(S0[0].byType).concat(Object.keys(S0[1].byType),Object.keys(S0[2].byType)).forEach(function(t){if(types.indexOf(t)<0)types.push(t);});
+  sec('الإيرادات (المبيعات)');
+  types.forEach(function(t){row(TYPES[t]||t,function(x){return x.byType[t]?x.byType[t].sales:0;},{cls:'ind'});});
+  row('إجمالي المبيعات',function(x){return x.sales;},{cls:'tot'});
+  sec('تكلفة الخدمات');
+  types.forEach(function(t){row(TYPES[t]||t,function(x){return x.byType[t]?x.byType[t].cost:0;},{cls:'ind',bad:true});});
+  row('إجمالي التكلفة',function(x){return x.cost;},{cls:'tot',bad:true});
+  if(S0.some(function(x){return x.agComm;}))row('عمولاتنا على تذاكر الوكالات',function(x){return x.agComm;});
+  row('مجمل الربح',function(x){return x.profit;},{cls:'tot'});
+  sec('المصاريف التشغيلية');
+  var cats=Object.keys(EXP_CATS).filter(function(c){return S0.some(function(x){return x.byCat[c];});});
+  S0.forEach(function(x){Object.keys(x.byCat).forEach(function(c){if(cats.indexOf(c)<0)cats.push(c);});});
+  cats.forEach(function(c){row(EXP_CATS[c]||c,function(x){return x.byCat[c]||0;},{cls:'ind',bad:true});});
+  row('إجمالي المصاريف',function(x){return x.expenses;},{cls:'tot',bad:true});
+  row('صافي الربح',function(x){return x.net;},{cls:'net'});
+  return rows;
+}
+function incomeHtml(k){
+  DL='ar';
+  var d=isData(k),rows=isRows(d),s0=d.s[0];
+  var nm=d.keys.map(isMonthName);
+  var body=rows.map(function(r){
+    if(r.sec)return '<tr><td class="sec" colspan="6">'+esc(r.l)+'</td></tr>';
+    return '<tr class="'+r.cls+'"><td'+(r.cls==='ind'?' class="ind"':'')+'>'+esc(r.l)+'</td><td>'+m(r.v[0])+'</td><td>'+m(r.v[1])+'</td><td>'+isChg(r.v[0],r.v[1],r.bad)+'</td><td>'+m(r.v[2])+'</td><td>'+isChg(r.v[0],r.v[2],r.bad)+'</td></tr>';
+  }).join('');
+  function mg(x){return x.sales?Math.round(x.net/x.sales*1000)/10+'%':'—';}
+  var partial=k===isCur()?'<p class="doc-note">الشهر الحالي لم ينتهِ بعد: الأرقام حتى '+esc(fdate(todayStr()))+'.</p>':'';
+  return '<div class="doc-h">'+agencyBlock()+'<div class="doc-ti"><h2>قائمة الدخل</h2><div class="no">'+esc(nm[0])+'</div><div>مقارنة بـ'+esc(nm[1])+' و'+esc(nm[2])+'</div></div></div>'
+    +'<div style="overflow-x:auto"><table class="is"><thead><tr><th>البند</th><th>'+esc(nm[0])+'</th><th>'+esc(nm[1])+'</th><th>التغيّر</th><th>'+esc(nm[2])+'</th><th>التغيّر</th></tr></thead><tbody>'+body+'</tbody></table></div>'
+    +'<div class="doc-sum"><div><span>عدد الحجوزات</span><b>'+s0.count+'</b></div><div><span>المقبوضات في الشهر</span><b>'+m(s0.collected)+'</b></div><div><span>هامش صافي الربح</span><b><bdi class="n">'+mg(s0)+'</bdi></b></div><div><span>هامش الشهر السابق</span><b><bdi class="n">'+mg(d.s[1])+'</bdi></b></div></div>'
+    +partial
+    +'<p class="doc-note">المبيعات والتكلفة حسب تاريخ الحجز (دون الملغاة)، والمصاريف هي الحركات الصادرة غير المرتبطة بمورد. الأرقام نفسها التي تظهر في صفحة التقارير.</p>'
+    +'<div class="doc-foot">'+esc(fdate(todayStr()))+'</div>';
+}
+function incomeText(k){
+  var d=isData(k),s=d.s[0],p=d.s[1];
+  function pc(a,b){return (Math.abs(b)<0.005||a<0||b<0)?'':' ('+(a>=b?'+':'')+Math.round((a-b)/Math.abs(b)*100)+'% عن الشهر السابق)';}
+  return (S.settings.agency||'')+'\nقائمة الدخل — '+isMonthName(k)+'\nالمبيعات: '+mt(s.sales)+pc(s.sales,p.sales)+'\nتكلفة الخدمات: '+mt(s.cost)+'\nمجمل الربح: '+mt(s.profit)+pc(s.profit,p.profit)+'\nالمصاريف: '+mt(s.expenses)+pc(s.expenses,p.expenses)+'\nصافي الربح: '+mt(s.net)+pc(s.net,p.net);
+}
+function openIncome(k){openDocModal({kind:'is',month:k||S.f.rp.ism||isCur()});}
+function incomeCard(){
+  var k=S.f.rp.ism||isCur(),o='';
+  for(var i=0;i<24;i++){var x=isShift(isCur(),-i);o+='<option value="'+x+'"'+(x===k?' selected':'')+'>'+esc(isMonthName(x))+'</option>';}
+  var d=isData(k),a=d.s[0],b=d.s[1];
+  function tr(l,f,bad,strong){var v=f(a),w=f(b);return '<tr><td class="main" data-l="البند">'+(strong?'<b>'+esc(l)+'</b>':esc(l))+'</td><td data-l="الشهر">'+(strong?'<b class="'+(v<0?'neg':'pos')+'">'+m(v)+'</b>':m(v))+'</td><td data-l="الشهر السابق">'+m(w)+'</td><td data-l="التغيّر">'+isChg(v,w,bad)+'</td></tr>';}
+  return '<section class="card flush isc"><h3 style="padding:16px 18px 0">قائمة الدخل الشهرية</h3>'
+    +'<div class="toolbar" style="padding:8px 18px 0;margin:0"><select data-sel="rp-ism" aria-label="الشهر">'+o+'</select><button class="btn pri" data-act="income">عرض القائمة الكاملة وطباعتها</button></div>'
+    +'<div class="tw"><table class="tbl"><thead><tr><th>البند</th><th>'+esc(isMonthName(k))+'</th><th>'+esc(isMonthName(d.keys[1]))+'</th><th>التغيّر</th></tr></thead><tbody>'
+    +tr('المبيعات',function(x){return x.sales;})+tr('تكلفة الخدمات',function(x){return x.cost;},true)+tr('مجمل الربح',function(x){return x.profit;})+tr('المصاريف',function(x){return x.expenses;},true)+tr('صافي الربح',function(x){return x.net;},false,true)
+    +'</tbody></table></div></section>';
+}
 function docFile(info){
   var fr=info.lang==='fr';
   return '<!doctype html><html lang="'+(fr?'fr':'ar')+'" dir="'+(fr?'ltr':'rtl')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(info.titlePlain)+'</title>'
@@ -3405,6 +3485,9 @@ function docInfo(ctx){
     var su=IDX.su.get(ctx.id);if(!su)return null;
     lang='ar';
     r={titleHtml:'كشف حساب',titlePlain:'كشف حساب — '+su.name,inner:agStatementHtml(su,ctx.from,ctx.to),wa:waTo(su.phone,agStatementText(su,ctx.from,ctx.to)),file:'كشف-حساب-'+su.name+'.html',langs:false};
+  }else if(ctx.kind==='is'){
+    lang='ar';var k=ctx.month||isCur(),mn=isMonthName(k);
+    r={titleHtml:'قائمة الدخل — '+esc(mn),titlePlain:'قائمة الدخل — '+mn,inner:incomeHtml(k),wa:waLink(incomeText(k)),file:'قائمة-الدخل-'+k+'.html',langs:false};
   }else{
     var p=IDX.pr.get(ctx.id);if(!p)return null;
     lang='ar';
@@ -4629,6 +4712,7 @@ function viewReports(){
   return head('التقارير')
     +'<div class="toolbar"><select data-sel="rp-period" aria-label="الفترة">'+opts(Object.assign({},PERIODS,{custom:'فترة مخصصة'}),f.period)+'</select>'+custom+'</div>'
     +'<div class="tiles"><div class="tile"><span>المبيعات</span><b>'+m(sm.sales)+'</b><small>'+sm.count+' حجز</small></div><div class="tile"><span>تكلفة الخدمات</span><b>'+m(sm.cost)+'</b></div><div class="tile"><span>مجمل الربح</span><b>'+m(sm.profit)+'</b></div><div class="tile"><span>عمولات الوكالات المدفوعة</span><b>'+m(sm.commission)+'</b></div>'+(sm.agComm?'<div class="tile"><span>عمولاتنا على تذاكر الوكالات</span><b>'+m(sm.agComm)+'</b></div>':'')+'<div class="tile"><span>المصاريف</span><b>'+m(sm.expenses)+'</b></div><div class="tile"><span>صافي الربح</span><b>'+m(sm.net)+'</b></div><div class="tile"><span>المحصّل نقداً</span><b>'+m(sm.collected)+'</b></div>'+(Math.abs(sm.adj)>0.005?'<div class="tile"><span>فروقات الجرد</span><b>'+m(sm.adj)+'</b></div>':'')+'</div>'
+    +incomeCard()
     +'<div class="two"><section class="card flush"><h3 style="padding:16px 18px 0">حسب نوع الخدمة</h3>'+(typeRows?'<div class="tw"><table class="tbl"><thead><tr><th>الخدمة</th><th>العدد</th><th>المبيعات</th><th>الربح</th><th>الهامش</th><th></th></tr></thead><tbody>'+typeRows+'</tbody></table></div>':emptyBox('لا بيانات في هذه الفترة'))+'</section>'
     +'<section class="card flush"><h3 style="padding:16px 18px 0">حسب الموظف</h3>'+(empRows?'<div class="tw"><table class="tbl"><thead><tr><th>الموظف</th><th>الحجوزات</th><th>المبيعات</th><th>المقبوضات</th></tr></thead><tbody>'+empRows+'</tbody></table></div>':emptyBox('لا بيانات في هذه الفترة'))+'</section></div>'
     +'<div class="two"><section class="card flush"><h3 style="padding:16px 18px 0">المصاريف حسب التصنيف</h3>'+(catRows?'<div class="tw"><table class="tbl"><thead><tr><th>التصنيف</th><th>المبلغ</th></tr></thead><tbody>'+catRows+'</tbody></table></div>':emptyBox('لا مصاريف في هذه الفترة'))+'</section>'
@@ -4822,6 +4906,7 @@ var ACT={
   'sb-pick':function(id){var k=SB_PICK;if(!k)return;SB_PICK=null;closeModal();var p=k.list[+id];if(p)k.res(p.id);else k.rej(userErr('لم يُحدَّد مشروع.'));},
   'sb-pick-cancel':function(){var k=SB_PICK;SB_PICK=null;closeModal();if(k)k.rej(userErr('أُلغي اختيار المشروع.'));},
   'bk-auto':function(){toggleDriveAuto();},
+  'income':function(){openIncome();},
   'doc-print':function(){try{window.print();}catch(e){toast('تعذّرت الطباعة من هذه الصفحة. استخدم «تنزيل نسخة للطباعة».','bad');}},
   'doc-lang':function(id,v){if(!DOCCTX)return;var c=DOCCTX.ctx;c.lang=v;openDocModal(c);},
   'doc-save':function(){
@@ -4990,6 +5075,7 @@ document.addEventListener('change',function(e){
   else if(k==='rp-from')S.f.rp.from=t.value;
   else if(k==='rp-to')S.f.rp.to=t.value;
   else if(k==='rp-day')S.f.rp.day=t.value;
+  else if(k==='rp-ism')S.f.rp.ism=t.value;
   else if(k==='pg-pr')S.f.pg.pr=t.value;
   else if(k==='au-coll')S.f.au.coll=t.value;
   renderView();
