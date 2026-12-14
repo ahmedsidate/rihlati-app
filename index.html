@@ -1775,7 +1775,7 @@ function bookingDoc(b){
   var pr=IDX.pr.get(b.programId),su=IDX.su.get(b.supplierId);
   var body='<dl class="kvs">'+kv('العميل','<a href="#" data-act="cu" data-id="'+esc(b.customerId)+'" style="color:var(--brand)">'+esc(c?c.name:'محذوف')+'</a>')
     +kv('الحالة',stPill(b.status))+kv('الخدمة',esc(TYPES[b.type]||''))+kv('تاريخ الحجز',esc(fdate(b.date)))
-    +kv('الوصف / الوجهة',esc(b.title),true)+kv('تاريخ السفر',esc(fdate(b.travelDate)))+(b.returnDate?kv('تاريخ العودة',esc(fdate(b.returnDate))):'')+kv('عدد المسافرين',esc(b.pax||1))
+    +kv('الوصف / الوجهة',esc(b.title),true)+kv('تاريخ السفر',esc(fdate(b.travelDate))+(function(){var x=bkPassport(b);return x?' '+pill(x.bad==='before'?'الجواز ينتهي قبل السفر':'الجواز لا يغطي 6 أشهر','bad'):'';})())+(b.returnDate?kv('تاريخ العودة',esc(fdate(b.returnDate))):'')+kv('عدد المسافرين',esc(b.pax||1))
     +(b.passenger?kv('اسم الراكب',esc(b.passenger)):'')+(b.ticketNo?kv('رقم التذكرة','<bdi class="n">'+esc(b.ticketNo)+'</bdi>'):'')+(b.ref?kv('رقم الحجز (PNR)','<bdi class="n">'+esc(b.ref)+'</bdi>'):'')+(b.airline?kv('شركة الطيران',esc(b.airline)):'')+(b.ttl&&b.type==='flight'&&!bkIssued(b)&&live(b)?kv('مهلة الإصدار',esc(fdt(b.ttl))+' '+(function(x){return x?pill(x.txt,x.lv>=3?'bad':(x.lv?'warn':'info')):'';})(ttlState(b))):'')+(pr?kv('البرنامج',esc(pr.name)):'')
     +kv('سعر البيع',m(b.price))+kv('المدفوع',m(paid))+kv('المتبقي',live(b)?(due<=0.005?pill('مسدّد','good'):'<span class="neg">'+m(due)+'</span>'):'—')
     +(adm?kv('التكلفة',m(b.cost))+kv('الربح',m(num(b.price)-num(b.cost)))+(su?kv('المورد',esc(su.name)):''):'')+(b.buyerAgencyId&&IDX.su.get(b.buyerAgencyId)?kv('وكالة مشترية (بسعر البيع)',esc(IDX.su.get(b.buyerAgencyId).name)):'')
@@ -1891,6 +1891,10 @@ function openBookingForm(id,pre){
       if(k===null||k==='ticketNo'||k==='ref'||k==='passenger'||k==='customerId'){
         var cn=api.get('customerId'),pn=api.get('passenger')||(cn&&cn!=='__new'?custName(cn):api.get('newName'));
         dupShow(dupFind({tn:api.get('ticketNo'),pnr:api.get('ref'),pax:pn,skipBk:old?[old.id].concat(old.changeOf?[old.changeOf]:[]):[],skipTk:old&&old.tkId?[old.tkId]:[]}));
+      }
+      if(k===null||k==='customerId'||k==='travelDate'){
+        var pc=IDX.cu.get(api.get('customerId')),td0=api.get('travelDate');
+        ppShow(pc&&pc.kind!=='org'&&td0&&td0>=todayStr()?ppCover(pc.passportExp,td0):null);
       }
       if(k==='programId'||k==='pax'||k==='type'){
         var pr=IDX.pr.get(api.get('programId'));
@@ -2177,6 +2181,25 @@ function viewCash(){
     +'<div id="list">'+listTxns()+'</div>';
 }
 
+/* صلاحية جواز العميل مقابل تاريخ سفر الحجز: يجب أن يكون صالحاً 6 أشهر بعد السفر */
+function ppCover(exp,dep){
+  if(!exp||!dep)return null;
+  if(exp<dep)return {bad:'before',txt:'جواز العميل ينتهي ('+fdate(exp)+') قبل تاريخ السفر'};
+  if(exp<addDays(dep,180))return {bad:'cover',txt:'جواز العميل ('+fdate(exp)+') لا يغطي 6 أشهر بعد السفر'};
+  return null;
+}
+function bkPassport(b){
+  if(!b||!live(b)||!b.travelDate||b.travelDate<todayStr())return null;
+  var c=IDX.cu.get(b.customerId);if(!c||c.kind==='org'||!c.passportExp)return null;
+  if(S.pilgrims.some(function(p){return p.bookingId===b.id&&p.state!=='cancel';}))return null; // ملفات المسافرين لها تنبيهها الخاص
+  var x=ppCover(c.passportExp,b.travelDate);if(!x)return null;
+  x.c=c;x.exp=c.passportExp;x.dep=b.travelDate;return x;
+}
+function ppShow(x){
+  var e=$('#ppw');
+  if(!e){var er=$('#ferr');if(!er)return;e=document.createElement('div');e.id='ppw';e.className='dupw';e.setAttribute('role','status');er.parentNode.insertBefore(e,er);}
+  e.hidden=!x;e.textContent=x?'⚠ '+x.txt+'. أغلب الدول تشترط صلاحية 6 أشهر؛ نبّه العميل لتجديده.':'';
+}
 /* customers */
 function passportWarn(c){
   if(!c.passportExp)return '';
@@ -2342,7 +2365,7 @@ function impParse(rows){
     if(IMP_SKIP.test(text)){skipped++;continue;}
     var dt=impDate(r[map.date]);
     if(!dt){dt=lastDate;noDate++;}else lastDate=dt;
-    out.push({date:dt,text:text,dr:Math.round(dr*100)/100,cr:Math.round(cr*100)/100});
+    out.push({date:dt,text:text,dr:Math.round(dr*100)/100,cr:Math.round(cr*100)/100,raw:r.map(function(x){return String(x==null?'':x);}).join(' | ')});
   }
   var td=todayStr();
   out.forEach(function(x){if(!x.date)x.date=td;});
@@ -2732,13 +2755,13 @@ function agEntries(id){
     var who=(k.passenger||'')+(k.ticketNo?' ('+String(k.ticketNo).replace(/-/g,'\u2011')+')':''),ti=tkIn(k);
     if(k.refund){
       var rt='استرجاع تذكرة '+who+(num(k.penalty)?' (بعد خصم '+mt(k.penalty)+')':'')+pend;
-      ent.push(ti?{date:tkDate(k),t:num(k.createdAt),text:rt+' — قُطعت عندنا',cr:tkNet(k),dr:0}:{date:tkDate(k),t:num(k.createdAt),text:rt,cr:0,dr:tkNet(k)});
+      ent.push(ti?{date:tkDate(k),t:num(k.createdAt),text:rt+' — قُطعت عندنا',cr:tkNet(k),dr:0,tk:k.id}:{date:tkDate(k),t:num(k.createdAt),text:rt,cr:0,dr:tkNet(k),tk:k.id});
     }else if(ti){
-      ent.push({date:tkDate(k),t:num(k.createdAt),text:'تذكرة قطعتها عندنا '+who+' — السعر'+pend,cr:0,dr:num(k.fare)});
-      if(num(k.commission))ent.push({date:tkDate(k),t:num(k.createdAt)+1,text:'عمولتنا على تذكرة '+(k.passenger||''),cr:0,dr:num(k.commission)});
+      ent.push({date:tkDate(k),t:num(k.createdAt),text:'تذكرة قطعتها عندنا '+who+' — السعر'+pend,cr:0,dr:num(k.fare),tk:k.id});
+      if(num(k.commission))ent.push({date:tkDate(k),t:num(k.createdAt)+1,text:'عمولتنا على تذكرة '+(k.passenger||''),cr:0,dr:num(k.commission),tk:k.id,comm:true});
     }else{
-      ent.push({date:tkDate(k),t:num(k.createdAt),text:'تذكرة '+who+' — السعر'+pend,cr:num(k.fare),dr:0});
-      if(num(k.commission))ent.push({date:tkDate(k),t:num(k.createdAt)+1,text:'عمولة تذكرة '+(k.passenger||''),cr:num(k.commission),dr:0});
+      ent.push({date:tkDate(k),t:num(k.createdAt),text:'تذكرة '+who+' — السعر'+pend,cr:num(k.fare),dr:0,tk:k.id});
+      if(num(k.commission))ent.push({date:tkDate(k),t:num(k.createdAt)+1,text:'عمولة تذكرة '+(k.passenger||''),cr:num(k.commission),dr:0,tk:k.id,comm:true});
     }
   });
   S.txns.forEach(function(t){
@@ -2803,31 +2826,77 @@ function openGlobalSearch(){
   }
   inp.addEventListener('input',run);run();setTimeout(function(){inp.focus();},50);
 }
-/* مطابقة كشف وكالة مع حساباتنا */
+/* مطابقة كشف وكالة مع حساباتنا: أولاً برقم التذكرة، ثم بالمبلغ والتاريخ */
+function tkKey(v){var d=String(v||'').replace(/\D/g,'');return d.length>=8?d.slice(-10):'';}
+function rowTkKeys(raw){
+  var out=[];String(raw||'').split('|').forEach(function(cell){
+    (cell.match(/\d{3}[\s\-]?\d{7,10}|\d{8,14}/g)||[]).forEach(function(x){var k=tkKey(x);if(k&&out.indexOf(k)<0)out.push(k);});
+  });
+  return out;
+}
+function reconcile(id,th){
+  var ours=agEntries(id).filter(function(e){return num(e.dr)||num(e.cr);}).map(function(e){return {date:e.date,text:e.text,dr:num(e.dr),cr:num(e.cr),tk:e.tk||'',comm:!!e.comm};});
+  var used=ours.map(function(){return false;}),thUsed=th.map(function(){return false;});
+  var byKey={},allKey={};
+  S.tickets.forEach(function(k){if(!live(k))return;var kk=tkKey(k.ticketNo);if(!kk)return;(allKey[kk]||(allKey[kk]=[])).push(k);});
+  ours.forEach(function(o,i){if(!o.tk)return;var k=IDX.tk.get(o.tk),kk=k&&tkKey(k.ticketNo);if(kk)(byKey[kk]||(byKey[kk]=[])).push(i);});
+  var res={byTk:0,byAmt:0,diff:[],other:[],onlyT:[],onlyO:[]};
+  function side(x){return x.cr>0.005?'cr':'dr';}
+  function amt(x){return x.cr>0.005?x.cr:x.dr;}
+  th.forEach(function(t,ti){
+    var keys=rowTkKeys(t.raw||t.text);if(!keys.length)return;
+    for(var q=0;q<keys.length;q++){
+      var kk=keys[q],idx=(byKey[kk]||[]).filter(function(i){return !used[i]&&side(ours[i])===side(t);});
+      if(!idx.length){
+        var ok=allKey[kk]&&allKey[kk].filter(function(k){return k.supplierId!==id;})[0];
+        if(ok&&!(byKey[kk]||[]).length){var su=IDX.su.get(ok.supplierId);res.other.push({t:t,k:ok,su:su?su.name:'—'});thUsed[ti]=true;return;}
+        continue;
+      }
+      var main=idx.filter(function(i){return !ours[i].comm;})[0],cm=idx.filter(function(i){return ours[i].comm;})[0];
+      if(main===undefined)main=idx[0];
+      var a=amt(t),fare=amt(ours[main]),net=cm!==undefined?fare+amt(ours[cm]):null; /* العمولة تُضاف إلى سعر التذكرة */
+      thUsed[ti]=true;used[main]=true;
+      if(Math.abs(a-fare)<0.01){res.byTk++;}
+      else if(net!==null&&Math.abs(a-net)<0.01){used[cm]=true;res.byTk++;}
+      else{if(cm!==undefined)used[cm]=true;var k0=IDX.tk.get(ours[main].tk)||{};res.diff.push({t:t,k:k0,theirs:a,ours:net!==null?net:fare,fare:fare,net:net});}
+      return;
+    }
+  });
+  function dd(a,b){return Math.abs((Date.parse(a)||0)-(Date.parse(b)||0))/864e5;}
+  th.forEach(function(t,ti){
+    if(thUsed[ti])return;
+    var best=-1,bd=1e9;
+    ours.forEach(function(o,i){if(used[i])return;if(Math.abs(o.dr-t.dr)<0.01&&Math.abs(o.cr-t.cr)<0.01){var d=dd(o.date,t.date);if(d<bd){bd=d;best=i;}}});
+    if(best>=0&&bd<=7){used[best]=true;res.byAmt++;}else res.onlyT.push(t);
+  });
+  res.onlyO=ours.filter(function(o,i){return !used[i];});
+  var sum=function(a,k){return a.reduce(function(z,x){return z+x[k];},0);};
+  res.diffBal=(sum(th,'cr')-sum(th,'dr'))-(sum(ours,'cr')-sum(ours,'dr'));
+  return res;
+}
+function reconcileHtml(r){
+  function tbl(a,t){return a.length?'<h4>'+t+' ('+a.length+')</h4><div class="tw"><table class="tbl"><thead><tr><th>التاريخ</th><th>البيان</th><th>دائن (علينا لها)</th><th>مدين (لنا عندها)</th></tr></thead><tbody>'+a.map(function(x){return '<tr><td data-l="التاريخ">'+esc(fdate(x.date))+'</td><td data-l="البيان">'+esc(x.text)+'</td><td data-l="دائن">'+(x.cr?m(x.cr):'')+'</td><td data-l="مدين">'+(x.dr?m(x.dr):'')+'</td></tr>';}).join('')+'</tbody></table></div>':'';}
+  var h='<p><b>'+(r.byTk+r.byAmt)+'</b> حركة متطابقة'+(r.byTk?' (منها <b>'+r.byTk+'</b> برقم التذكرة)':'')+' · الفرق في الرصيد (كشفها − كشفنا): <b class="'+(Math.abs(r.diffBal)<0.01?'pos':'neg')+'">'+m(r.diffBal)+'</b></p>';
+  if(r.diff.length)h+='<h4>تذاكر مبلغها مختلف ('+r.diff.length+')</h4><div class="tw"><table class="tbl"><thead><tr><th>التذكرة</th><th>الراكب</th><th>في كشفها</th><th>عندنا</th><th>الفرق</th></tr></thead><tbody>'
+    +r.diff.map(function(x){return '<tr data-act="tk" data-id="'+esc(x.k.id||'')+'"><td class="main" data-l="التذكرة"><bdi class="n">'+esc(x.k.ticketNo||'')+'</bdi></td><td data-l="الراكب">'+esc(x.k.passenger||'')+'</td><td data-l="في كشفها">'+m(x.theirs)+'</td><td data-l="عندنا">'+m(x.ours)+(x.net!==null?'<small>السعر '+m(x.fare)+' + العمولة</small>':'')+'</td><td data-l="الفرق"><b class="neg">'+m(x.theirs-x.ours)+'</b></td></tr>';}).join('')+'</tbody></table></div>';
+  if(r.other.length)h+='<h4>تذاكر في كشفها مسجّلة عندنا على وكالة أخرى ('+r.other.length+')</h4><div class="tw"><table class="tbl"><thead><tr><th>التذكرة</th><th>الراكب</th><th>المبلغ في كشفها</th><th>مسجّلة على</th></tr></thead><tbody>'
+    +r.other.map(function(x){return '<tr data-act="tk" data-id="'+esc(x.k.id)+'"><td class="main" data-l="التذكرة"><bdi class="n">'+esc(x.k.ticketNo||'')+'</bdi></td><td data-l="الراكب">'+esc(x.k.passenger||'')+'</td><td data-l="المبلغ">'+m(x.t.cr||x.t.dr)+'</td><td data-l="مسجّلة على">'+esc(x.su)+'</td></tr>';}).join('')+'</tbody></table></div>';
+  var rest=tbl(r.onlyT,'في كشفها وليست عندنا')+tbl(r.onlyO,'عندنا وليست في كشفها');
+  return h+(rest||(r.diff.length||r.other.length?'':'<p>الكشفان متطابقان تماماً ✓</p>'));
+}
 function openReconcile(id){
   var s=IDX.su.get(id);if(!s)return;
-  showDetail('مطابقة كشف: '+esc(s.name),'<p style="color:var(--muted);margin-top:0">ارفع كشف الوكالة (xlsx أو CSV) فأقارنه بحركاتنا وأُظهر ما ينقص هنا أو هناك.</p><input type="file" id="rc_file" accept=".xlsx,.csv,.txt"><div id="rc_out" style="margin-top:12px"></div>','');
+  showDetail('مطابقة كشف: '+esc(s.name),'<p style="color:var(--muted);margin-top:0">ارفع كشف الوكالة (xlsx أو CSV). أطابق كل سطر فيه رقم تذكرة مع تذاكرنا بالرقم وأُظهر التذاكر التي اختلف مبلغها أو سُجّلت على وكالة أخرى، ثم أطابق بقية الحركات بالمبلغ والتاريخ وأُظهر ما ينقص هنا أو هناك. لا يُعدَّل أي شيء في حساباتك.</p><input type="file" id="rc_file" accept=".xlsx,.csv,.txt"><div id="rc_out" style="margin-top:12px"></div>','');
   $('#rc_file').onchange=function(){
     var f=this.files[0];if(!f)return;
     var nm=f.name.toLowerCase(),p;
+    $('#rc_out').innerHTML='<p style="color:var(--muted)">جارٍ القراءة…</p>';
     if(/\.xlsx$/.test(nm))p=f.arrayBuffer().then(xlsxRows);
     else p=f.arrayBuffer().then(function(b){var t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(b);}catch(e){t=new TextDecoder('windows-1256').decode(b);}return csvRows(t);});
     p.then(function(rows){
-      var th=impParse(rows).rows.map(function(r){return {date:r.date,text:r.text,dr:r.cr,cr:r.dr};}); /* كشفها: مدين لها = دائن عندنا */
-      var ours=agEntries(id).filter(function(e){return num(e.dr)||num(e.cr);}).map(function(e){return {date:e.date,text:e.text,dr:num(e.dr),cr:num(e.cr)};});
-      var used=ours.map(function(){return false;}),onlyT=[],matched=0;
-      function dd(a,b){return Math.abs((Date.parse(a)||0)-(Date.parse(b)||0))/864e5;}
-      th.forEach(function(t){
-        var best=-1,bd=1e9;
-        ours.forEach(function(o,i){if(used[i])return;if(Math.abs(o.dr-t.dr)<0.01&&Math.abs(o.cr-t.cr)<0.01){var d=dd(o.date,t.date);if(d<bd){bd=d;best=i;}}});
-        if(best>=0&&bd<=7){used[best]=true;matched++;}else onlyT.push(t);
-      });
-      var onlyO=ours.filter(function(o,i){return !used[i];});
-      function tbl(a,t){return a.length?'<h4>'+t+' ('+a.length+')</h4><div class="tw"><table class="tbl"><thead><tr><th>التاريخ</th><th>البيان</th><th>دائن (علينا لها)</th><th>مدين (لنا عندها)</th></tr></thead><tbody>'+a.map(function(x){return '<tr><td>'+esc(fdate(x.date))+'</td><td>'+esc(x.text)+'</td><td>'+(x.cr?m(x.cr):'')+'</td><td>'+(x.dr?m(x.dr):'')+'</td></tr>';}).join('')+'</tbody></table></div>':'';}
-      var sum=function(a,k){return a.reduce(function(z,x){return z+x[k];},0);};
-      var diff=(sum(th,'cr')-sum(th,'dr'))-(sum(ours,'cr')-sum(ours,'dr'));
-      $('#rc_out').innerHTML='<p><b>'+matched+'</b> حركة متطابقة · الفرق في الرصيد (كشفها − كشفنا): <b class="'+(Math.abs(diff)<0.01?'pos':'neg')+'">'+m(diff)+'</b></p>'
-        +(tbl(onlyT,'في كشفها وليست عندنا')+tbl(onlyO,'عندنا وليست في كشفها')||'<p>الكشفان متطابقان تماماً ✓</p>');
+      var th=impParse(rows).rows.map(function(r){return {date:r.date,text:r.text,raw:r.raw,dr:r.cr,cr:r.dr};}); /* كشفها: مدين لها = دائن عندنا */
+      if(!th.length){$('#rc_out').innerHTML='<p class="neg">لم أجد حركات بمبالغ في الملف.</p>';return;}
+      $('#rc_out').innerHTML=reconcileHtml(reconcile(id,th));
     },function(){$('#rc_out').innerHTML='<p class="neg">تعذّر قراءة الملف.</p>';});
   };
 }
@@ -4510,6 +4579,18 @@ function rmItems(){
         return 'السلام عليكم '+(c.name||'')+'،\nتذكير بالمبلغ المتبقي على حجزكم رقم '+b.no+' لدى '+ag+': '+mt(due)+'.\nشكراً لكم.';
       }});
   });
+  var ppSeen={};
+  S.bookings.slice().sort(function(x,y){return (x.travelDate||'').localeCompare(y.travelDate||'');}).forEach(function(b){
+    var x=bkPassport(b);if(!x||ppSeen[x.c.id])return;ppSeen[x.c.id]=1;
+    var c=x.c,lang=c.lang||S.settings.docLang||'ar',exp=x.exp,dep=x.dep,bad=x.bad;
+    out.push({key:rmKey(['passc',c.id,exp,dep]),kind:'pass',bid:b.id,who:c.name,phone:c.phone||'',lang:lang,pri:bad==='before'?0:1,date:exp,
+      info:'حجز #'+b.no+' — الجواز ينتهي '+fdate(exp)+(bad==='before'?' قبل السفر':' — لا يغطي 6 أشهر بعد السفر')+' ('+fdate(dep)+')',
+      msg:function(fr){
+        var ag=rmAgency(fr);
+        if(fr){DL='fr';var m='Bonjour '+c.name+',\nVotre passeport expire le '+dtl(exp)+(bad==='before'?', avant la date de votre voyage ('+dtl(dep)+').':" et ne couvre pas les 6 mois exigés après la date de votre voyage ("+dtl(dep)+').')+'\nMerci de le renouveler au plus vite afin d\'éviter tout refus d\'embarquement ou de visa.\n'+ag;DL='ar';return m;}
+        return 'السلام عليكم '+c.name+'،\nنذكّركم بأن جواز سفركم ينتهي بتاريخ '+fdate(exp)+(bad==='before'?'، أي قبل موعد سفركم ('+fdate(dep)+').':'، ولا يغطي 6 أشهر بعد موعد سفركم ('+fdate(dep)+') كما تشترط أغلب الدول.')+'\nيرجى تجديده في أقرب وقت لتفادي مشاكل التأشيرة أو الصعود إلى الطائرة.\n'+ag;
+      }});
+  });
   function flt(src,id,who,phone,lang,route,dep,ret,pnr){
     [['flt',dep],['ret',ret]].forEach(function(x){
       var kd=x[0],d=x[1];if(!d||d<t||d>addDays(t,kd==='ret'?3:14))return;
@@ -4809,6 +4890,13 @@ function alerts(){
   });
   pw.slice(0,5).forEach(function(p){a.push({lv:3,text:'جواز «'+p.name+'» لا يغطي 6 أشهر بعد السفر',act:'pg',id:p.id});});
   if(pw.length>5)a.push({lv:2,text:'و '+(pw.length-5)+' جوازات أخرى تحتاج تجديداً',act:'go-pg',id:'all'});
+  var cw={},cwn=0;
+  S.bookings.slice().sort(function(x,y){return (x.travelDate||'').localeCompare(y.travelDate||'');}).forEach(function(b){
+    if(!b.travelDate||b.travelDate>addDays(t,90))return;
+    var x=bkPassport(b);if(!x||cw[x.c.id])return;cw[x.c.id]=1;
+    if(++cwn<=5)a.push({lv:x.bad==='before'||b.travelDate<=addDays(t,30)?3:2,text:x.txt+' — '+x.c.name+' (السفر '+inDays(b.travelDate)+')',act:'bk',id:b.id});
+  });
+  if(cwn>5)a.push({lv:2,text:'و '+(cwn-5)+' عملاء آخرون جوازاتهم لا تغطي سفرهم',act:'go',id:'reminders'});
   if(adm){
     var bal=boxBalances();
     var oldP=pendingTickets().filter(function(k){return (k.date||'')<addDays(t,-10);}).length;
