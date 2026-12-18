@@ -2624,13 +2624,17 @@ function saveOrgBatch(cid){
     return syncFlightTicket(bid,d).then(function(tk){d.tkId=tk||'';return setDoc('bookings',bid,d);});
   })).then(function(){toast('تم حفظ '+rows.length+' تذكرة');setTimeout(function(){openCustomer(cid);},450);},function(e){if(btn)btn.disabled=false;toast(errMsg(e),'bad');});
 }
-function openCustomer(id){
-  var c=IDX.cu.get(id);if(!c)return;
+function custEntries(id){
   var ent=[];
   S.bookings.forEach(function(b){if(b.customerId===id&&live(b))ent.push({date:b.date,t:num(b.createdAt),text:'حجز #'+b.no+' — '+(b.title||TYPES[b.type])+(b.passenger?' — '+b.passenger:'')+(b.ticketNo?' — تذكرة '+b.ticketNo:'')+(b.ref?' — PNR '+b.ref:''),debit:num(b.price),credit:0});});
   S.ledger.forEach(function(l){if(l.customerId===id)ent.push({date:l.date,t:num(l.createdAt),text:l.text||'حركة مستوردة',debit:num(l.dr),credit:num(l.cr)});});
   S.txns.forEach(function(t){if(t.kind==='in'&&t.customerId===id)ent.push({date:t.date,t:num(t.createdAt),text:'سند قبض #'+t.no,debit:0,credit:num(t.amount)});else if(t.kind==='out'&&t.customerId===id&&!t.supplierId)ent.push({date:t.date,t:num(t.createdAt),text:'سند صرف #'+t.no+' — ردّ مبلغ',debit:num(t.amount),credit:0});});
   ent.sort(function(a,b){return (a.date||'').localeCompare(b.date||'')||a.t-b.t;});
+  return ent;
+}
+function openCustomer(id){
+  var c=IDX.cu.get(id);if(!c)return;
+  var ent=custEntries(id);
   var bal=custBal(id);
   var body='<dl class="kvs">'+kv('الهاتف',c.phone?'<bdi class="n">'+esc(c.phone)+'</bdi>':'')+kv('رقم الجواز',c.passport?'<bdi class="n">'+esc(c.passport)+'</bdi>':'')
     +kv('انتهاء الجواز',esc(c.passportExp?fdate(c.passportExp):'—')+' '+passportWarn(c))+kv('الرصيد',bal>0.005?'<span class="neg">عليه '+m(bal)+'</span>':(bal<-0.005?'له '+m(-bal):'لا مستحقات'))
@@ -2638,7 +2642,7 @@ function openCustomer(id){
   var text=(S.settings.agency||'')+'\nكشف حساب: '+c.name+'\nالإجمالي: '+mt(CBILL[id]||0)+'\nالمدفوع: '+mt(CPAID[id]||0)+'\nالرصيد المتبقي: '+mt(Math.max(0,bal));
   showDetail(esc(c.name),body,
     '<button class="btn pri wr" data-act="rc-cu" data-id="'+id+'">سند قبض</button><button class="btn wr" data-act="bk-cu" data-id="'+id+'">حجز جديد</button>'+(isAdmin()&&(CPAID[id]||0)>0.005?'<button class="btn wr" data-act="ref-cu" data-id="'+id+'">ردّ مبلغ</button>':'')+(c.kind==='org'?'<button class="btn wr" data-act="ob-cu" data-id="'+id+'">⚡ إدخال سريع</button>':'')+''+(isAdmin()?'<button class="btn wr" data-act="imp-cu" data-id="'+id+'">استيراد من Excel</button>'+(S.ledger.some(function(l){return l.customerId===id;})?'<button class="btn" data-act="imp-list" data-id="'+id+'" data-v="cu">الحركات المستوردة</button>':''):'')+'<button class="btn wr" data-act="edit-cu" data-id="'+id+'">تعديل</button>'
-    +'<a class="btn" target="_blank" rel="noopener" href="'+waLink(text)+'">واتساب</a>');
+    +'<button class="btn" data-act="st-cu" data-id="'+id+'">كشف حساب PDF</button><a class="btn" target="_blank" rel="noopener" href="'+waLink(text)+'">واتساب</a>');
 }
 function deleteCustomer(id){
   var c=IDX.cu.get(id);if(!c)return;
@@ -3773,6 +3777,10 @@ function docInfo(ctx){
   }else if(ctx.kind==='qt'){
     var q=S.quotes.find(function(x){return x.id===ctx.id;});if(!q)return null;
     r={titleHtml:'عرض سعر <bdi class="n">#'+esc(q.no)+'</bdi>',titlePlain:(lang==='fr'?'Devis ':'عرض سعر ')+q.no,inner:quoteHtml(q,lang),wa:waTo(q.phone||(IDX.cu.get(q.customerId)||{}).phone,quoteText(q,lang)),file:(lang==='fr'?'devis-':'عرض-سعر-')+q.no+'.html',langs:true};
+  }else if(ctx.kind==='cs'){
+    var cc=IDX.cu.get(ctx.id);if(!cc)return null;
+    lang='ar';
+    r={titleHtml:'كشف حساب',titlePlain:'كشف حساب — '+cc.name,inner:custStatementHtml(cc,ctx.from,ctx.to),wa:waTo(cc.phone,custStatementText(cc,ctx.from,ctx.to)),file:'كشف-حساب-'+cc.name+'.html',langs:false};
   }else if(ctx.kind==='ag'){
     var su=IDX.su.get(ctx.id);if(!su)return null;
     lang='ar';
@@ -3824,6 +3832,47 @@ function openStatementPeriod(id){
     ],
     onSubmit:function(v){var r=v.period==='custom'?[v.from||'',v.to||'']:stmtRange(v.period);return Promise.resolve({from:r[0],to:r[1]});},
     after:function(r){openAgencyStatement(id,r.from,r.to);}
+  });
+}
+function custPeriod(id,from,to){
+  var all=custEntries(id),open=0,ent=[];
+  all.forEach(function(e){
+    var d=e.date||'';
+    if(from&&d<from){open+=e.debit-e.credit;return;}
+    if(to&&d>to)return;
+    ent.push(e);
+  });
+  return {open:open,ent:ent,close:open+ent.reduce(function(z,e){return z+e.debit-e.credit;},0)};
+}
+function custStatementText(c,from,to){
+  var r=custPeriod(c.id,from,to),per=(from||to)?'\nالفترة: '+(from?fdate(from):'البداية')+' — '+(to?fdate(to):'اليوم'):'';
+  var tot=r.ent.reduce(function(z,e){return {d:z.d+e.debit,c:z.c+e.credit};},{d:0,c:0});
+  return (S.settings.agency||'')+'\nكشف حساب: '+c.name+per+(from&&Math.abs(r.open)>0.005?'\nالرصيد السابق: '+mt(r.open):'')+'\nالمبالغ المستحقة في الفترة: '+mt(tot.d)+'\nالمدفوع في الفترة: '+mt(tot.c)+'\nالرصيد: '+(r.close>0.005?'عليكم '+mt(r.close):(r.close<-0.005?'لكم '+mt(-r.close):'لا مستحقات'));
+}
+function custStatementHtml(c,from,to){
+  DL='ar';
+  var pr=custPeriod(c.id,from,to),run=pr.open,per=(from||to),th='',td='';
+  var rows=(from&&Math.abs(pr.open)>0.005?'<tr><td '+td+'></td><td '+td+'>رصيد سابق حتى '+esc(dtl(addDays(from,-1)))+'</td><td '+td+'>—</td><td '+td+'>—</td><td '+td+'>'+dm(Math.abs(pr.open))+' <small>'+(pr.open>0.005?'عليه':'له')+'</small></td></tr>':'')+pr.ent.map(function(e){
+    run+=e.debit-e.credit;
+    return '<tr><td '+td+'>'+esc(dtl(e.date))+'</td><td '+td+'>'+esc(e.text)+'</td><td '+td+'>'+(e.debit?dm(e.debit):'—')+'</td><td '+td+'>'+(e.credit?dm(e.credit):'—')+'</td><td '+td+'>'+dm(Math.abs(run))+' <small>'+(run>0.005?'عليه':(run<-0.005?'له':''))+'</small></td></tr>';
+  }).join('');
+  return '<div class="doc-h">'+agencyBlock()+'<div class="doc-ti"><h2>كشف حساب</h2><div>'+esc(c.name)+'</div>'+(per?'<div>الفترة: '+esc(from?dtl(from):'البداية')+' — '+esc(to?dtl(to):'اليوم')+'</div>':'')+'<div>التاريخ: '+esc(dtl(todayStr()))+'</div></div></div>'
+    +'<table class="st"><thead><tr><th '+th+'>التاريخ</th><th '+th+'>البيان</th><th '+th+'>له (مستحق)</th><th '+th+'>مدفوع</th><th '+th+'>الرصيد</th></tr></thead><tbody>'+(rows||'<tr><td '+td+' colspan="5">لا توجد حركات.</td></tr>')+'</tbody></table>'
+    +'<div class="doc-amt"><span>'+(per?'الرصيد في نهاية الفترة':'الرصيد النهائي')+'</span><b>'+dm(Math.abs(pr.close))+'</b></div>'
+    +'<div class="doc-rows"><div><span>الحالة</span><b>'+esc(pr.close>0.005?'المتبقي عليكم':(pr.close<-0.005?'رصيد لكم':'لا مستحقات'))+'</b></div></div>';
+}
+function openCustStatement(id,from,to){openDocModal({kind:'cs',id:id,lang:'ar',from:from||'',to:to||''});}
+function openCustStatementPeriod(id){
+  var c=IDX.cu.get(id);if(!c)return;
+  openForm({
+    title:'كشف حساب «'+c.name+'»',submit:'عرض الكشف',done:'',values:{period:'last',from:'',to:''},
+    fields:[
+      {k:'period',label:'الفترة',type:'select',full:true,options:[['all','كل الحركات'],['month','هذا الشهر'],['last','الشهر الماضي'],['3m','آخر 3 أشهر'],['year','هذه السنة'],['custom','فترة محددة']]},
+      {k:'from',label:'من تاريخ',type:'date',showIf:{k:'period',v:'custom'}},
+      {k:'to',label:'إلى تاريخ',type:'date',showIf:{k:'period',v:'custom'}}
+    ],
+    onSubmit:function(v){var r=v.period==='custom'?[v.from||'',v.to||'']:stmtRange(v.period);return Promise.resolve({from:r[0],to:r[1]});},
+    after:function(r){openCustStatement(id,r.from,r.to);}
   });
 }
 function agPeriod(id,from,to){
@@ -5416,6 +5465,7 @@ var ACT={
   'rcv-su':function(id){closeModal();openAgencyReceiptForm({supplierId:id});},
   'rcv-tk':function(id){var k=IDX.tk.get(id);if(k){closeModal();openAgencyReceiptForm({supplierId:k.supplierId,ticketId:id});}},
   'st-su':function(id){openStatementPeriod(id);},
+  'st-cu':function(id){openCustStatementPeriod(id);},
   'edit-settings':function(){openSettingsForm(false);},
   csv:function(id,v){exportCsv(v);},
   'form-del':function(){
