@@ -3134,11 +3134,60 @@ function listTickets(){
   return '<div class="card flush"><div class="tw"><table class="tbl"><thead><tr><th>الراكب</th><th>رقم الحجز</th><th>رقم التذكرة</th><th>الخطوط</th><th>الوجهة</th><th>الوكالة</th><th>السعر</th>'+(adm?'<th>العمولة</th><th>الإجمالي</th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'
     +'<div class="foot"><span>عدد التذاكر: <b>'+a.length+'</b></span><span>الأسعار: <b>'+m(tf)+'</b></span>'+(adm?'<span>العمولات: <b>'+m(tc)+'</b></span><span>الإجمالي بعد الاسترجاع: <b>'+m(tf+tc)+'</b></span>':'')+'</div></div>';
 }
+/* التذاكر المكررة: نفس رقم التذكرة، أو نفس رقم الحجز + نفس الاسم + سعر متقارب */
+function normTxt(x){return String(x||'').toLowerCase().replace(/[\s\-_.\/\\]+/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه');}
+function dupTicketGroups(){
+  var L=S.tickets.filter(function(k){return !k.refund;}),par={};
+  L.forEach(function(k){par[k.id]=k.id;});
+  function find(x){while(par[x]!==x){par[x]=par[par[x]];x=par[x];}return x;}
+  function uni(a,b){a=find(a);b=find(b);if(a!==b)par[a]=b;}
+  var why={};
+  function mark(a,b,r){why[a]=why[a]||{};why[b]=why[b]||{};why[a][r]=1;why[b][r]=1;uni(a,b);}
+  var byNo={};
+  L.forEach(function(k){var n=normTxt(k.ticketNo);if(n){if(byNo[n])mark(byNo[n],k.id,'no');else byNo[n]=k.id;}});
+  var byRef={};
+  L.forEach(function(k){var r=normTxt(k.pnr);if(!r)return;(byRef[r]=byRef[r]||[]).push(k);});
+  Object.keys(byRef).forEach(function(r){
+    var a=byRef[r];
+    for(var i=0;i<a.length;i++)for(var j=i+1;j<a.length;j++){
+      var x=a[i],y=a[j];
+      if(normTxt(x.passenger)!==normTxt(y.passenger)||!normTxt(x.passenger))continue;
+      var fx=num(x.fare),fy=num(y.fare),mx=Math.max(fx,fy);
+      if(Math.abs(fx-fy)<=Math.max(1,mx*0.05))mark(x.id,y.id,'ref');
+    }
+  });
+  var groups={};
+  L.forEach(function(k){if(!why[k.id])return;var r=find(k.id);(groups[r]=groups[r]||[]).push(k);});
+  return Object.keys(groups).map(function(r){
+    var g=groups[r].sort(function(a,b){return num(a.createdAt)-num(b.createdAt);});
+    var strong=g.some(function(k){return why[k.id].no;});
+    return {tickets:g,strong:strong};
+  }).sort(function(a,b){return (b.strong?1:0)-(a.strong?1:0)||b.tickets.length-a.tickets.length;});
+}
+function dupRowHtml(k,keepId,adm){
+  var su=IDX.su.get(k.supplierId)||{};
+  var st=k.bsp==='pending'?'قيد الفوترة':(k.bsp==='billed'?'مفوترة':'');
+  var linked=k.bookingId&&IDX.bk.get(k.bookingId)?'<span class="pill info">مرتبطة بحجز #'+esc(IDX.bk.get(k.bookingId).no)+'</span> ':'';
+  return '<div class="dup-r" style="border:1px solid var(--line,#ddd);border-radius:10px;padding:8px 10px;margin:6px 0">'
+    +'<div><b>'+esc(k.passenger||'—')+'</b> '+(k.id===keepId?'<span class="pill good">الأقدم — يُنصح بإبقائها</span> ':'')+linked+'</div>'
+    +'<div style="font-size:13px;color:var(--muted)">تذكرة: <bdi class="n">'+esc(k.ticketNo||'—')+'</bdi> · حجز: <bdi class="n">'+esc(k.pnr||'—')+'</bdi> · السعر: '+m(num(k.fare))+' · '+esc(su.name||'')+(st?' · '+st:'')+'</div>'
+    +'<div style="font-size:12px;color:var(--muted)">التاريخ: '+esc(k.date?fdate(k.date):'—')+' · سجّلها: '+esc(empName(k.by))+(k.createdAt?' · '+esc(new Date(num(k.createdAt)).toLocaleString('ar-EG')):'')+'</div>'
+    +'<div class="acts" style="margin-top:6px"><button class="btn sm" data-act="tk" data-id="'+k.id+'">فتح</button>'+(adm?'<button class="btn sm wr" data-act="dup-del" data-id="'+k.id+'">حذف هذه</button>':'')+'</div></div>';
+}
+function openDupTickets(){
+  var gs=dupTicketGroups(),adm=isAdmin();
+  var body=gs.length?'<p style="color:var(--muted);margin:0 0 8px">'+gs.length+' مجموعة مشتبه بتكرارها. «مؤكد» = نفس رقم التذكرة. «محتمل» = نفس رقم الحجز والاسم وسعر متقارب (فرق أقل من 5%).'+(adm?' قبل الحذف راجع التذكرتين: حذف تذكرة مفوترة يغيّر رصيد الوكالة.':' الحذف للمدير فقط.')+'</p>'
+    +gs.map(function(g){
+      var keep=(g.tickets.filter(function(k){return k.bookingId&&IDX.bk.get(k.bookingId);})[0]||g.tickets[0]).id;
+      return '<div class="card" style="margin:10px 0;padding:8px"><div style="margin-bottom:4px"><span class="pill '+(g.strong?'bad':'warn')+'">'+(g.strong?'مؤكد':'محتمل')+'</span> '+g.tickets.length+' تذاكر</div>'+g.tickets.map(function(k){return dupRowHtml(k,keep,adm);}).join('')+'</div>';
+    }).join(''):'<p>لا توجد تذاكر مكررة. ✔</p>';
+  showDetail('التذاكر المكررة ('+gs.length+')',body,'');
+}
 function viewTickets(){
   var f=S.f.tk,adm=isAdmin();
   var ags={all:'كل الوكالات'};
   S.suppliers.slice().sort(function(a,b){return a.name.localeCompare(b.name,'ar');}).forEach(function(s){ags[s.id]=s.name;});
-  return head('تذاكر الوكالات','<button class="btn pri wr" data-act="new-tk">+ تذكرة جديدة</button><button class="btn wr" data-act="new-tkb">⚡ إدخال سريع</button>'+(adm?'<button class="btn wr" data-act="new-rf">استرجاع تذكرة</button>':''))
+  return head('تذاكر الوكالات','<button class="btn pri wr" data-act="new-tk">+ تذكرة جديدة</button><button class="btn wr" data-act="new-tkb">⚡ إدخال سريع</button><button class="btn" data-act="dup-tk">التذاكر المكررة</button>'+(adm?'<button class="btn wr" data-act="new-rf">استرجاع تذكرة</button>':''))
     +'<p style="color:var(--muted);margin:-6px 0 14px">تذاكر الوكالات الشريكة في الاتجاهين: ما قُطع عندها (علينا لها) وما قطعته عندنا (لنا عندها). السعر والعمولة يُضافان إلى حساب الوكالة، والتذكرة المسترجعة تُخصم منه.</p>'
     +'<div class="toolbar"><input type="search" id="q" data-search="tk" placeholder="ابحث باسم الراكب أو رقم الحجز أو رقم التذكرة أو الخطوط…" value="'+esc(f.q)+'" aria-label="بحث">'
     +'<select data-sel="tk-ag" aria-label="الوكالة">'+opts(ags,f.ag)+'</select>'
@@ -5419,6 +5468,14 @@ var ACT={
   'pay-bk':function(id){var b=IDX.bk.get(id);openReceiptForm({customerId:b?b.customerId:'',bookingId:id});},
   'new-tk':function(){openTicketForm(null);},
   'new-tkb':function(){closeModal();openTicketBatch();},
+  'dup-tk':function(){openDupTickets();},
+  'dup-del':function(id){
+    var k=IDX.tk.get(id);if(!k||!isAdmin())return;
+    var bk=k.bookingId&&IDX.bk.get(k.bookingId);
+    confirmBox('حذف التذكرة «'+(k.passenger||'')+' — '+(k.ticketNo||'')+'»؟'+(bk&&bk.tkId===k.id?' (مرتبطة بحجز #'+bk.no+': ستُحذف تكلفتها من حساب الوكالة أيضاً)':''),'حذف',function(){
+      return delDoc('tickets',id).then(function(){toast('تم الحذف');setTimeout(openDupTickets,500);});
+    });
+  },
   'tkb-add':function(){tkbAdd();},
   'tkb-del':function(id,v,el){var tr=el.closest('tr');if(tr&&tr.parentNode.children.length>1)tr.remove();},
   'tkb-save':function(){tkbSave();},
